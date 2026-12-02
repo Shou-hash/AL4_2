@@ -41,6 +41,12 @@ private:
 	/// </summary>
 	void CheckCollisionPair(Collider* colliderA, Collider* colliderB);
 
+	// ★ 追加: 設定画面（ImGui）の描画
+	void DrawSettingsWindow();
+
+	// ★ 追加: 設定看板（PictureFrame）の行列更新
+	void UpdateSettingsSignboard();
+
 private:
 	// 敵（全方位から次々出現する）
 	std::list<Enemy*> enemies_;
@@ -48,6 +54,8 @@ private:
 	static inline const int32_t kSpawnInterval = 120;
 	KamataEngine::Model* enemyModel_ = nullptr;
 	uint32_t enemyTextureHandle_ = 0;
+	uint32_t bomberTextureHandle_ = 0;      // 自爆型
+	uint32_t slowShooterTextureHandle_ = 0; // スロー弾型
 
 	KamataEngine::Camera camera_;
 
@@ -83,8 +91,17 @@ private:
 	KamataEngine::Model* modelMoon_ = nullptr;
 	KamataEngine::Model* modelParticle_ = nullptr;
 
+	// ★ 追加: 設定看板用のワールド変換（modelFrame_ = PictureFrame を使用）
+	KamataEngine::WorldTransform settingsSignboardTransform_;
+	float signboardDistance_ = 18.0f; // カメラからの距離
+	float signboardOffsetY_ = 0.0f;   // 上下位置オフセット
+	float signboardScale_ = 0.35f;    // 看板の拡大率
+
 	// ★ 追加: プレイヤーの着地検知用フラグ
 	bool wasPlayerOnGround_ = false;
+
+	// ★ 追加: 設定画面の開閉フラグ（TAB / ESC または画面上のボタンで切り替え）
+	bool isSettingsOpen_ = false;
 
 	// シーン終了フラグ
 	bool isFinished_ = false;

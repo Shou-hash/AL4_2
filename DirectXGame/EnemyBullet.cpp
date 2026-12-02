@@ -120,7 +120,36 @@ void EnemyBullet::Update() {
 	worldTransform_.TransferMatrix();
 }
 
+void EnemyBullet::SetEffect(StatusEffect effect) {
+	effect_ = effect;
+	switch (effect) {
+	case StatusEffect::Slow: // スロー弾: 大きめ・チェッカー柄
+		textureHandle_ = TextureManager::Load("uvChecker.png");
+		worldTransform_.scale_.x = 0.9f;
+		worldTransform_.scale_.z = 0.9f;
+		break;
+	case StatusEffect::JumpSeal: // ジャンプ封印弾: 大きめ・立方体柄
+		textureHandle_ = TextureManager::Load("cube.jpg");
+		worldTransform_.scale_.x = 0.9f;
+		worldTransform_.scale_.z = 0.9f;
+		break;
+	default:
+		break;
+	}
+}
+
 void EnemyBullet::OnCollision() {
+	// この弾は自機の弾とも当たるので、「自機に当たった」ときだけ効果を与える（距離で判定）
+	if (!isDead_ && effect_ != StatusEffect::None && player_) {
+		const float kHitPlayerDistance = 2.5f; // 自機の半径+弾の半径+余裕
+		Vector3 pp = player_->GetWorldPosition();
+		Vector3 bp = GetWorldPosition();
+		if (Length({pp.x - bp.x, pp.y - bp.y, pp.z - bp.z}) <= kHitPlayerDistance) {
+			const int32_t frames = (effect_ == StatusEffect::Slow) ? 180 : 120;
+			player_->ApplyStatus(effect_, frames);
+		}
+	}
+
 	// 当たったら消える（デスフラグを立てる）
 	isDead_ = true;
 }

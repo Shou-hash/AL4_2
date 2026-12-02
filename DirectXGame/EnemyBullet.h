@@ -3,6 +3,7 @@
 #include "3d/WorldTransform.h"
 #include "Collider.h"
 #include "KamataEngine.h"
+#include "StatusEffect.h"
 
 class Player;
 
@@ -21,6 +22,10 @@ public:
 
 	void SetPlayer(Player* player) { player_ = player; }
 
+	// 当たったプレイヤーに与える効果（見た目＝テクスチャ・大きさも変わる）
+	void SetEffect(StatusEffect effect);
+	StatusEffect GetEffect() const { return effect_; }
+
 	// ★ Colliderの関数をオーバーライド
 	void OnCollision() override;
 	KamataEngine::Vector3 GetWorldPosition() const override;
@@ -35,4 +40,5 @@ private:
 	bool isDead_ = false;
 
 	Player* player_ = nullptr;
+	StatusEffect effect_ = StatusEffect::None;
 };

@@ -1,5 +1,6 @@
 #pragma once
 #include "KamataEngine.h"
+#include <array>
 
 class Player;
 
@@ -29,6 +30,13 @@ public:
 	// ★ 追加: 現在のターゲットオフセットを取得
 	const KamataEngine::Vector3& GetTargetOffset() const { return targetOffset_; }
 
+	// ★ 追加: 設定画面用（各カメラモードの距離調整UIを描画）
+	void DrawSettingsImGui();
+	// ★ 追加: デバッグ用ImGui（各カメラモードの座標XYZ・回転XYZを個別に調整）
+	void DrawDebugImGui();
+	// ★ 追加: 全カメラモードの距離・座標・回転を初期値に戻す
+	void ResetAllModeOffsets();
+
 private:
 	KamataEngine::Camera camera_;
 	Player* target_ = nullptr;
@@ -39,4 +47,9 @@ private:
 	KamataEngine::Vector3 targetRotation_{0.0f, 0.0f, 0.0f};
 	KamataEngine::Vector3 destination_{};
 	static inline const float kInterpolationRate = 0.1f;
+
+	// ★ 追加: 各カメラモードごとの基準オフセット(XYZ)・基準回転(XYZ)・距離倍率
+	std::array<KamataEngine::Vector3, 3> modeOffsets_{};
+	std::array<KamataEngine::Vector3, 3> modeRotations_{};
+	std::array<float, 3> modeDistanceScales_{1.0f, 1.0f, 1.0f};
 };

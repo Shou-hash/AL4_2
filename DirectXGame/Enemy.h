@@ -11,6 +11,15 @@
 // 自機クラスの前方宣言
 class Player;
 class BaseEnemyState;
+class EffectParticleSystem;
+
+// 敵の種類
+enum class EnemyType {
+	Normal,      // 通常: 自機狙いのホーミング弾を撃つ
+	Bomber,      // 自爆: 高速で近づき、導火線のあとに爆発して爆風で自機を吹き飛ばす
+	SlowShooter, // スロー弾: 当たると自機が遅くなる弾を撃つ
+	SealShooter, // 封印弾: 当たるとジャンプできなくなる弾を撃つ
+};
 
 /// <summary>
 /// 敵クラス（Colliderを継承）
@@ -21,7 +30,7 @@ public:
 
 	~Enemy();
 
-	void Initialize(KamataEngine::Model* model, uint32_t textureHandle, Player* player, const KamataEngine::Vector3& position);
+	void Initialize(KamataEngine::Model* model, uint32_t textureHandle, Player* player, const KamataEngine::Vector3& position, EnemyType type = EnemyType::Normal);
 	void Update();
 	void Draw(const KamataEngine::Camera& camera);
 	void ChangeState(BaseEnemyState* newState);
@@ -34,6 +43,18 @@ public:
 	// Player の Setter
 	void SetPlayer(Player* player) { player_ = player; }
 	Player* GetPlayer() const { return player_; }
+
+	// 命中・爆発パーティクル用
+	void SetEffectParticleSystem(EffectParticleSystem* effectParticles) { effectParticles_ = effectParticles; }
+
+	// 種類ごとの設定（ステートが参照する）
+	EnemyType GetType() const { return type_; }
+	float GetBaseScale() const { return baseScale_; }
+	float GetApproachSpeed() const; // 接近の速さ
+	float GetLeaveDistance() const; // この距離まで近づいたら次のステートへ
+
+	// 自爆（爆風で自機を吹き飛ばし、自分は消える）
+	void Explode();
 
 	// デスフラグ（撃破された/画面外へ離脱した）
 	bool IsDead() const { return isDead_; }
@@ -57,6 +78,12 @@ private:
 	Player* player_ = nullptr;
 
 	bool isDead_ = false;
+	bool exploded_ = false;
+
+	EnemyType type_ = EnemyType::Normal;
+	float baseScale_ = 1.0f;
+	uint32_t fireInterval_ = kFireInterval;
+	EffectParticleSystem* effectParticles_ = nullptr;
 
 	std::list<EnemyBullet*> bullets_;
 	std::list<TimedCall*> timedCalls_;

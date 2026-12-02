@@ -172,6 +172,7 @@
     <ClCompile Include="Enemy.cpp" />
     <ClCompile Include="EnemyBullet.cpp" />
     <ClCompile Include="EnemyStateApproach.cpp" />
+    <ClCompile Include="EnemyStateExplode.cpp" />
     <ClCompile Include="EnemyStateLeave.cpp" />
     <ClCompile Include="GameScene.cpp" />
     <ClCompile Include="LightingManager.cpp" />
@@ -181,8 +182,10 @@
     <ClCompile Include="Player.cpp" />
     <ClCompile Include="PlayerBullet.cpp" />
     <ClCompile Include="SceneManager.cpp" />
+    <ClCompile Include="SkillBullet.cpp" />
     <ClCompile Include="Skydome.cpp" />
     <ClCompile Include="StageManager.cpp" />
+    <ClCompile Include="StarGlow.cpp" />
     <ClCompile Include="TimedCall.cpp" />
     <ClCompile Include="TitleScene.cpp" />
   </ItemGroup>
@@ -218,7 +221,11 @@
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Release|x64'">true</ExcludedFromBuild>
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Develop|x64'">true</ExcludedFromBuild>
     </FxCompile>
-    <None Include="Resources\shaders\Obj.hlsli" />
+    <None Include="Resources\shaders\Obj.hlsli">
+      <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">true</ExcludedFromBuild>
+      <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Develop|x64'">true</ExcludedFromBuild>
+      <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Release|x64'">true</ExcludedFromBuild>
+    </None>
     <None Include="Resources\shaders\Particle.hlsli">
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">true</ExcludedFromBuild>
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Develop|x64'">true</ExcludedFromBuild>
@@ -322,6 +329,7 @@
     <ClInclude Include="Enemy.h" />
     <ClInclude Include="EnemyBullet.h" />
     <ClInclude Include="EnemyStateApproach.h" />
+    <ClInclude Include="EnemyStateExplode.h" />
     <ClInclude Include="EnemyStateLeave.h" />
     <ClInclude Include="GameScene.h" />
     <ClInclude Include="LightingManager.h" />
@@ -331,8 +339,11 @@
     <ClInclude Include="Player.h" />
     <ClInclude Include="PlayerBullet.h" />
     <ClInclude Include="SceneManager.h" />
+    <ClInclude Include="SkillBullet.h" />
     <ClInclude Include="Skydome.h" />
     <ClInclude Include="StageManager.h" />
+    <ClInclude Include="StarGlow.h" />
+    <ClInclude Include="StatusEffect.h" />
     <ClInclude Include="TimedCall.h" />
     <ClInclude Include="TitleScene.h" />
   </ItemGroup>

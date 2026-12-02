@@ -1,5 +1,6 @@
 #include "EnemyStateApproach.h"
 #include "Enemy.h"
+#include "EnemyStateExplode.h"
 #include "EnemyStateLeave.h"
 #include "Player.h"
 #include <cmath>
@@ -22,16 +23,23 @@ void EnemyStateApproach::Update() {
 	float dy = playerPos.y - transform.translation_.y;
 	float dist = std::sqrt(dx * dx + dy * dy);
 
-	// 近づいたら、その向きのまま通り抜ける「離脱ステート」へ
-	const float kLeaveDistance = 10.0f;
-	if (dist < kLeaveDistance) {
+	if (dist < 0.001f) {
+		dist = 0.001f;
+	}
+
+	// 近づいたら：自爆型は導火線フェーズへ、それ以外はその向きのまま通り抜ける「離脱ステート」へ
+	if (dist < enemy_->GetLeaveDistance()) {
+		if (enemy_->GetType() == EnemyType::Bomber) {
+			enemy_->ChangeState(new EnemyStateExplode(enemy_)); // this は破棄されるので以降触らない
+			return;
+		}
 		const float kLeaveSpeed = 0.2f;
 		KamataEngine::Vector3 velocity = {dx / dist * kLeaveSpeed, dy / dist * kLeaveSpeed, 0.0f};
 		enemy_->ChangeState(new EnemyStateLeave(enemy_, velocity)); // this は破棄されるので以降触らない
 		return;
 	}
 
-	const float kSpeed = 0.1f;
+	const float kSpeed = enemy_->GetApproachSpeed(); // 敵の種類ごとの速さ
 	transform.translation_.x += dx / dist * kSpeed;
 	transform.translation_.y += dy / dist * kSpeed;
 }

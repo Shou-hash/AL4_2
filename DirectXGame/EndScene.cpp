@@ -61,7 +61,7 @@ void EndScene::Initialize() {
 	// ステージ（galaxy1〜3）
 	for (int i = 0; i < 3; ++i) {
 		modelGalaxy_[i] = Model::CreateFromOBJ("galaxy" + std::to_string(i + 1));
-		lighting_->Apply(modelGalaxy_[i]);
+		lighting_->ApplyToStage(modelGalaxy_[i]);
 	}
 	stage_ = new StageManager();
 	stage_->Initialize({modelGalaxy_[0], modelGalaxy_[1], modelGalaxy_[2]});
@@ -105,8 +105,9 @@ void EndScene::Update() {
 	stage_->Update(playerPos.y);
 	lighting_->Update(playerPos);
 	background_->Update(playerPos, lighting_->GetLightGroup());
+	lighting_->SetMoonLightPosition(background_->GetMoonCenterWorldPosition());
 
-	// ★ 敵の生成・更新および player_->Update() は行わない
+	// ★ 敵の生成・更新および player_->Update() は行わない7888888888888888888888
 }
 
 void EndScene::Draw() {

@@ -11,6 +11,8 @@ class EffectParticleSystem;
 /// </summary>
 class PlayerBullet : public Collider {
 public:
+	virtual ~PlayerBullet() = default;
+
 	// 寿命<frm>
 	static const int32_t kLifeTime = 60 * 5;
 
@@ -25,7 +27,7 @@ public:
 	/// <summary>
 	/// 更新
 	/// </summary>
-	void Update();
+	virtual void Update();
 
 	/// <summary>
 	/// 描画
@@ -39,7 +41,7 @@ public:
 	void OnCollision() override;
 	KamataEngine::Vector3 GetWorldPosition() const override;
 
-private:
+protected: // スキル弾(SkillBullet)が派生して使う
 	KamataEngine::WorldTransform worldTransform_;
 	KamataEngine::Model* model_ = nullptr;
 	uint32_t textureHandle_ = 0u;

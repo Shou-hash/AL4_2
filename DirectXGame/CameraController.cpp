@@ -3,11 +3,26 @@
 #include "Player.h"
 #include <cassert>
 #include <cmath>
+#include <imgui.h>
 
 using namespace KamataEngine;
 
 namespace {
 const float kPi = 3.14159265f;
+
+// 各視点のデフォルト Offset 定数（XYZの基準方向・距離）
+constexpr Vector3 kDefaultOffsets[3] = {
+    {0.0f,    0.0f,     -30.0f  }, // TopDown    : 手前から正面
+    {8.108f,  -16.216f, -17.000f}, // ThirdPerson: スクショ1の値
+    {19.190f, -40.541f, 0.001f  }, // RightSide  : スクショ2の値
+};
+
+// 各視点のデフォルト Rotation 定数
+constexpr Vector3 kDefaultRotations[3] = {
+    {0.0f,    0.0f,    0.0f}, // TopDown    : 手前から正面
+    {-0.849f, -0.310f, 0.0f}, // ThirdPerson: スクショ1の値
+    {-1.528f, -0.552f, 0.0f}, // RightSide  : スクショ2の値
+};
 
 // カメラ専用ビュー行列の計算（回転順序: Y(Yaw) -> X(Pitch) -> Z(Roll)）
 Matrix4x4 MakeCameraViewMatrix(const Vector3& rot, const Vector3& translate) {
@@ -84,28 +99,35 @@ void CameraController::Initialize() {
 	camera_.Initialize();
 	// Initialize() で上書きされるので、その後に設定する
 	camera_.farZ = 2000.0f;
+	ResetAllModeOffsets();
 	SetMode(CameraMode::TopDown);
 	camera_.rotation_ = targetRotation_;
 }
 
-void CameraController::SetMode(CameraMode mode) {
-	// 各視点の Offset 定数（スクショの値を反映）
-	static const Vector3 kOffsets[] = {
-	    {0.0f,    0.0f,     -30.0f  }, // TopDown    : 手前から正面
-	    {8.108f,  -16.216f, -17.000f}, // ThirdPerson: スクショ1の値
-	    {19.190f, -40.541f, 0.001f  }, // RightSide  : スクショ2の値
+void CameraController::ResetAllModeOffsets() {
+	for (int i = 0; i < 3; ++i) {
+		modeOffsets_[i] = kDefaultOffsets[i];
+		modeRotations_[i] = kDefaultRotations[i];
+		modeDistanceScales_[i] = 1.0f;
+	}
+	int index = static_cast<int>(mode_);
+	targetOffset_ = {
+	    modeOffsets_[index].x * modeDistanceScales_[index],
+	    modeOffsets_[index].y * modeDistanceScales_[index],
+	    modeOffsets_[index].z * modeDistanceScales_[index],
 	};
-	// 各視点の Rotation 定数（スクショの値を反映）
-	static const Vector3 kRotations[] = {
-	    {0.0f,    0.0f,    0.0f}, // TopDown    : 手前から正面
-	    {-0.849f, -0.310f, 0.0f}, // ThirdPerson: スクショ1の値
-	    {-1.528f, -0.552f, 0.0f}, // RightSide  : スクショ2の値
-	};
+	targetRotation_ = modeRotations_[index];
+}
 
+void CameraController::SetMode(CameraMode mode) {
 	mode_ = mode;
 	int index = static_cast<int>(mode);
-	targetOffset_ = kOffsets[index];
-	targetRotation_ = kRotations[index];
+	targetOffset_ = {
+	    modeOffsets_[index].x * modeDistanceScales_[index],
+	    modeOffsets_[index].y * modeDistanceScales_[index],
+	    modeOffsets_[index].z * modeDistanceScales_[index],
+	};
+	targetRotation_ = modeRotations_[index];
 }
 
 void CameraController::Reset() {
@@ -123,9 +145,7 @@ void CameraController::Reset() {
 void CameraController::Update() {
 	assert(target_);
 
-#ifdef _DEBUG
-
-	// 視点切り替え
+	// 視点切り替え（1 / 2 / 3 キー）
 	Input* input = Input::GetInstance();
 	if (input->TriggerKey(DIK_1)) {
 		SetMode(CameraMode::TopDown);
@@ -135,7 +155,14 @@ void CameraController::Update() {
 		SetMode(CameraMode::RightSide);
 	}
 
-#endif // _DEBUG
+	// 現在モードの基準オフセット(XYZ)・回転(XYZ)・距離倍率を反映
+	int index = static_cast<int>(mode_);
+	targetOffset_ = {
+	    modeOffsets_[index].x * modeDistanceScales_[index],
+	    modeOffsets_[index].y * modeDistanceScales_[index],
+	    modeOffsets_[index].z * modeDistanceScales_[index],
+	};
+	targetRotation_ = modeRotations_[index];
 
 	Vector3 p = target_->GetWorldPosition();
 	destination_ = {p.x + targetOffset_.x, p.y + targetOffset_.y, p.z + targetOffset_.z};
@@ -151,11 +178,10 @@ void CameraController::Update() {
 	// ★ 正しい回転順序でビュー行列を作成して転送
 	camera_.matView = MakeCameraViewMatrix(camera_.rotation_, camera_.translation_);
 	camera_.TransferMatrix();
+}
 
-	// ImGui表示（カメラ調整用デバッグウィンドウ）
-	ImGui::Begin("Camera Controller");
-
-	// モード切り替え用ボタン
+void CameraController::DrawSettingsImGui() {
+	ImGui::Text("Camera Mode");
 	int currentMode = static_cast<int>(mode_);
 	if (ImGui::RadioButton("1: TopDown", currentMode == 0)) {
 		SetMode(CameraMode::TopDown);
@@ -170,20 +196,106 @@ void CameraController::Update() {
 	}
 
 	ImGui::Separator();
+	ImGui::Text("Camera Distance (Left: Near / Right: Far)");
 
-	// カメラ設定値の調整
-	ImGui::SliderFloat3("Target Offset", &targetOffset_.x, -100.0f, 100.0f);
-	ImGui::SliderFloat3("Target Rotation", &targetRotation_.x, -kPi * 2.0f, kPi * 2.0f);
+	static const char* kModeLabels[3] = {
+	    "1: TopDown",
+	    "2: ThirdPerson",
+	    "3: RightSide",
+	};
 
-	ImGui::Separator();
-
-	// 現在の計算結果（座標・回転）の確認表示
-	ImGui::Text("Camera Position: (%.2f, %.2f, %.2f)", camera_.translation_.x, camera_.translation_.y, camera_.translation_.z);
-	ImGui::Text("Camera Rotation: (%.2f, %.2f, %.2f)", camera_.rotation_.x, camera_.rotation_.y, camera_.rotation_.z);
-
-	if (ImGui::Button("Reset to Current Mode Default")) {
-		SetMode(mode_);
+	for (int i = 0; i < 3; ++i) {
+		ImGui::PushID(i);
+		// XYZを1つの距離スライダーに統合（左へずらすと近く、右へずらすと遠くなる）
+		ImGui::SliderFloat(kModeLabels[i], &modeDistanceScales_[i], 0.25f, 3.0f, "%.2f");
+		ImGui::SameLine();
+		if (ImGui::Button("Reset")) {
+			modeDistanceScales_[i] = 1.0f;
+		}
+		ImGui::PopID();
 	}
 
+	// 現在のXYZオフセット確認表示
+	int index = static_cast<int>(mode_);
+	targetOffset_ = {
+	    modeOffsets_[index].x * modeDistanceScales_[index],
+	    modeOffsets_[index].y * modeDistanceScales_[index],
+	    modeOffsets_[index].z * modeDistanceScales_[index],
+	};
+	targetRotation_ = modeRotations_[index];
+	ImGui::Text("Offset XYZ: (%.2f, %.2f, %.2f)", targetOffset_.x, targetOffset_.y, targetOffset_.z);
+
+	ImGui::Separator();
+	if (ImGui::Button("Reset All Cameras")) {
+		ResetAllModeOffsets();
+	}
+
+	// 設定変更をカメラへ即座に反映
+	if (target_) {
+		Vector3 p = target_->GetWorldPosition();
+		destination_ = {p.x + targetOffset_.x, p.y + targetOffset_.y, p.z + targetOffset_.z};
+		camera_.translation_ = destination_;
+		camera_.rotation_ = targetRotation_;
+		camera_.matView = MakeCameraViewMatrix(camera_.rotation_, camera_.translation_);
+		camera_.TransferMatrix();
+	}
+}
+
+void CameraController::DrawDebugImGui() {
+#ifdef _DEBUG
+	if (ImGui::Begin("Camera Debug (Offset & Rotation)")) {
+		int currentMode = static_cast<int>(mode_);
+		if (ImGui::RadioButton("1: TopDown", currentMode == 0)) {
+			SetMode(CameraMode::TopDown);
+		}
+		ImGui::SameLine();
+		if (ImGui::RadioButton("2: ThirdPerson", currentMode == 1)) {
+			SetMode(CameraMode::ThirdPerson);
+		}
+		ImGui::SameLine();
+		if (ImGui::RadioButton("3: RightSide", currentMode == 2)) {
+			SetMode(CameraMode::RightSide);
+		}
+
+		if (ImGui::Button("Reset All Modes")) {
+			ResetAllModeOffsets();
+		}
+
+		ImGui::Separator();
+
+		static const char* kModeNames[3] = {
+		    "Mode 1: TopDown",
+		    "Mode 2: ThirdPerson",
+		    "Mode 3: RightSide",
+		};
+
+		for (int i = 0; i < 3; ++i) {
+			ImGui::PushID(i);
+			ImGuiTreeNodeFlags flags = (i == static_cast<int>(mode_)) ? ImGuiTreeNodeFlags_DefaultOpen : 0;
+			if (ImGui::CollapsingHeader(kModeNames[i], flags)) {
+				ImGui::Text("Offset (Position)");
+				ImGui::DragFloat("Offset X", &modeOffsets_[i].x, 0.1f, -200.0f, 200.0f, "%.3f");
+				ImGui::DragFloat("Offset Y", &modeOffsets_[i].y, 0.1f, -200.0f, 200.0f, "%.3f");
+				ImGui::DragFloat("Offset Z", &modeOffsets_[i].z, 0.1f, -200.0f, 200.0f, "%.3f");
+
+				ImGui::Spacing();
+				ImGui::Text("Rotation (Euler Rad)");
+				ImGui::DragFloat("Rotation X", &modeRotations_[i].x, 0.005f, -kPi * 2.0f, kPi * 2.0f, "%.3f");
+				ImGui::DragFloat("Rotation Y", &modeRotations_[i].y, 0.005f, -kPi * 2.0f, kPi * 2.0f, "%.3f");
+				ImGui::DragFloat("Rotation Z", &modeRotations_[i].z, 0.005f, -kPi * 2.0f, kPi * 2.0f, "%.3f");
+
+				ImGui::Spacing();
+				ImGui::SliderFloat("Distance Scale", &modeDistanceScales_[i], 0.25f, 3.0f, "%.2f");
+
+				if (ImGui::Button("Reset This Mode")) {
+					modeOffsets_[i] = kDefaultOffsets[i];
+					modeRotations_[i] = kDefaultRotations[i];
+					modeDistanceScales_[i] = 1.0f;
+				}
+			}
+			ImGui::PopID();
+		}
+	}
 	ImGui::End();
+#endif
 }

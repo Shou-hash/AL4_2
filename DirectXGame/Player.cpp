@@ -1,9 +1,10 @@
 #include "Player.h"
-#include "CollisionConfig.h" // ★ 衝突設定のインクルードを追加
+#include "CollisionConfig.h"
 #include "EffectParticleSystem.h"
-#include "Enemy.h"       // ★ 自動照準用にインクルード
-#include "EnemyBullet.h" // ★ 敵弾照準用にインクルード
+#include "Enemy.h"
+#include "EnemyBullet.h"
 #include "Matrix4x4.h"
+#include "SkillBullet.h"
 #include "StageManager.h"
 #include <algorithm>
 #include <cassert>
@@ -13,10 +14,8 @@
 using namespace KamataEngine;
 
 namespace {
-// ベクトルの長さ
 inline float Length(const Vector3& v) { return std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z); }
 
-// ベクトルの正規化
 inline Vector3 Normalize(const Vector3& v) {
 	float len = Length(v);
 	if (len != 0.0f) {
@@ -26,9 +25,8 @@ inline Vector3 Normalize(const Vector3& v) {
 }
 } // namespace
 
-// ベクトル変換 (TransformNormal)
 Vector3 TransformNormal(const Vector3& v, const Matrix4x4& m) {
-	Vector3 result{v.x * m.m[0][0] + v.y * m.m[1][0] + v.z * m.m[2][0], v.x * m.m[0][1] + v.y * m.m[1][1] + v.z * m.m[2][2], v.x * m.m[0][2] + v.y * m.m[1][2] + v.z * m.m[2][2]};
+	Vector3 result{v.x * m.m[0][0] + v.y * m.m[1][0] + v.z * m.m[2][0], v.x * m.m[0][1] + v.y * m.m[1][1] + v.z * m.m[2][1], v.x * m.m[0][2] + v.y * m.m[1][2] + v.z * m.m[2][2]};
 	return result;
 }
 
@@ -50,18 +48,19 @@ void Player::Initialize(KamataEngine::Model* model, uint32_t textureHandle) {
 	// 開始位置：-Z軸側(空中)から落ちて最初の足場に着地する
 	worldTransform_.translation_ = {0.0f, 0.0f, -10.0f};
 
-	// ★ 当たり判定の半径を設定
 	SetRadius(1.0f);
-
-	// ★ 衝突属性とマスクを設定（自分はプレイヤー、相手は自分以外）
 	SetCollisionAttribute(kCollisionAttributePlayer);
 	SetCollisionMask(~kCollisionAttributePlayer);
 }
 
 void Player::UpdateMatrix() {
-	// 行列の再計算（MakeAffineMatrixで回転・拡大・平行移動を合成）
 	worldTransform_.matWorld_ = MakeAffineMatrix(worldTransform_.scale_, worldTransform_.rotation_, worldTransform_.translation_);
 	worldTransform_.TransferMatrix();
+}
+
+float Player::GetScrollSpeed() const {
+	constexpr float kRunSpeed = 0.25f;
+	return (slowTimer_ > 0) ? kRunSpeed * 0.5f : kRunSpeed;
 }
 
 void Player::Update() {
@@ -74,27 +73,73 @@ void Player::Update() {
 		return false;
 	});
 
-	// キャラクター旋回処理
-	const float kRotSpeed = 0.02f;
-	if (input_->PushKey(DIK_A)) {
+	// ---- 定数 ----
+	constexpr float kMoveSpeedX = 0.25f;   // 左右移動速度
+	constexpr float kRotSpeed = 0.02f;     // 旋回速度
+	constexpr float kJumpPower = 0.45f;    // ジャンプ初速(-Z方向へ飛ぶ)
+	constexpr float kGravity = 0.02f;      // 重力(+Z方向へ引っ張る)
+	constexpr float kStepTolerance = 1.0f; // 登れる段差の許容値
+	constexpr float kFallLimitZ = 30.0f;   // 落下復帰ライン
+	constexpr float kFootHalfWidth = 1.6f; // 足元の当たり判定の半幅
+
+	// 状態異常タイマー更新
+	if (slowTimer_ > 0) {
+		--slowTimer_;
+	}
+	if (jumpSealTimer_ > 0) {
+		--jumpSealTimer_;
+	}
+
+	// 足元(中心・左端・右端)の地面の高さを調べるラムダ関数
+	auto sampleGroundZ = [&](float testX, float testY, float& outMinZ) -> bool {
+		if (!stage_) {
+			return false;
+		}
+		float zC = 0.0f, zL = 0.0f, zR = 0.0f;
+		bool hitC = stage_->TryGetGroundZ(testX, testY, zC);
+		bool hitL = stage_->TryGetGroundZ(testX - kFootHalfWidth, testY, zL);
+		bool hitR = stage_->TryGetGroundZ(testX + kFootHalfWidth, testY, zR);
+		if (!hitC && !hitL && !hitR) {
+			return false;
+		}
+		outMinZ = FLT_MAX;
+		if (hitC)
+			outMinZ = (std::min)(outMinZ, zC);
+		if (hitL)
+			outMinZ = (std::min)(outMinZ, zL);
+		if (hitR)
+			outMinZ = (std::min)(outMinZ, zR);
+		return true;
+	};
+
+	// ---- 左右(X軸)移動と壁(急な段差)判定 ----
+	float moveX = 0.0f;
+	if (input_->PushKey(DIK_A) || input_->PushKey(DIK_LEFT)) {
+		moveX -= kMoveSpeedX;
 		worldTransform_.rotation_.z += kRotSpeed;
-	} else if (input_->PushKey(DIK_D)) {
+	}
+	if (input_->PushKey(DIK_D) || input_->PushKey(DIK_RIGHT)) {
+		moveX += kMoveSpeedX;
 		worldTransform_.rotation_.z -= kRotSpeed;
 	}
 
-	// ---- 自動前進＋ジャンプ（-Zが空、+Zが地面）----
-	constexpr float kRunSpeed = 0.25f;     // 自動前進(+Y)の速さ
-	constexpr float kJumpPower = 0.45f;    // ジャンプの初速(空である-Z軸方向へ飛ぶ)
-	constexpr float kGravity = 0.02f;      // 重力(地面である+Z軸方向へ引っ張る)
-	constexpr float kStepTolerance = 1.0f; // 地形に沿って登れる/降りられる段差
-	constexpr float kFallLimitZ = 30.0f;   // これより下(+Z方向)に落ちたら復帰
+	if (moveX != 0.0f) {
+		float nextX = worldTransform_.translation_.x + moveX;
+		float nextGroundZ = 0.0f;
+		bool nextHasGround = sampleGroundZ(nextX, worldTransform_.translation_.y, nextGroundZ);
+		float nextStandZ = nextGroundZ - StageManager::kPlayerHalfHeight;
 
-	worldTransform_.translation_.y += kRunSpeed;
+		// 移動先に地面があり、かつ現在位置より「登れないほど高い壁(-Z側)」になっている場合はX移動を止める
+		if (nextHasGround && (worldTransform_.translation_.z - nextStandZ) > kStepTolerance) {
+			// 壁に当たったのでX座標は更新しない
+		} else {
+			worldTransform_.translation_.x = nextX;
+		}
+	}
 
-	// 足元の地面の高さ(Z座標)
+	// ---- 縦方向(Z軸)の接地・ジャンプ・落下処理 ----
 	float groundZ = 0.0f;
-	bool hasGround = stage_ && stage_->TryGetGroundZ(worldTransform_.translation_.y, groundZ);
-	// +Zが地面なので、足元の位置は groundZ - kPlayerHalfHeight となる
+	bool hasGround = sampleGroundZ(worldTransform_.translation_.x, worldTransform_.translation_.y, groundZ);
 	float standZ = groundZ - StageManager::kPlayerHalfHeight;
 	float prevZ = worldTransform_.translation_.z;
 
@@ -103,23 +148,23 @@ void Player::Update() {
 			// 地形に沿って走る
 			worldTransform_.translation_.z = standZ;
 			velocityZ_ = 0.0f;
-			// ジャンプ（↑キーで -Z(空) 方向にジャンプ）
-			if (input_->TriggerKey(DIK_UP) || input_->TriggerKey(DIK_W)) {
+
+			// ジャンプ（↑キー or Wキーで -Z 方向へジャンプ）
+			if (jumpSealTimer_ <= 0 && (input_->TriggerKey(DIK_UP) || input_->TriggerKey(DIK_W))) {
 				velocityZ_ = -kJumpPower;
 				onGround_ = false;
 			}
 		} else {
-			// 足場の端を越えた/段差が大きい → 落下開始
+			// 足場の端（前後・左右・穴）から外れた、または段差が大きい → 落下開始
 			onGround_ = false;
 		}
 	}
 
 	if (!onGround_) {
-		// 重力は+Z方向（地面方向）へかかる
 		velocityZ_ += kGravity;
 		worldTransform_.translation_.z += velocityZ_;
 
-		// 着地：+Z方向に落下し地面を越えたら着地
+		// 着地判定：+Z方向に落下し地面を越えたら着地
 		if (hasGround && velocityZ_ >= 0.0f && prevZ <= standZ + kStepTolerance && worldTransform_.translation_.z >= standZ) {
 			worldTransform_.translation_.z = standZ;
 			velocityZ_ = 0.0f;
@@ -127,21 +172,21 @@ void Player::Update() {
 		}
 	}
 
-	// 隙間に落ちたら(+Z方向に吹き飛んだら)、直前の足場の先頭へ戻る
+	// 落下限界を超えたら直前の足場の先頭へステージを巻き戻して復帰
 	if (stage_ && worldTransform_.translation_.z > kFallLimitZ) {
-		worldTransform_.translation_ = stage_->GetRespawnPosition(worldTransform_.translation_.y);
+		worldTransform_.translation_ = stage_->RewindAndGetRespawnPosition(worldTransform_.translation_.y);
 		velocityZ_ = 0.0f;
 		onGround_ = false;
 	}
 
-	// 行列の再計算（MakeAffineMatrixで回転・拡大・平行移動を合成）
+	// 行列の再計算
 	worldTransform_.matWorld_ = MakeAffineMatrix(worldTransform_.scale_, worldTransform_.rotation_, worldTransform_.translation_);
 	worldTransform_.TransferMatrix();
 
 	// 攻撃処理
 	Attack();
 
-	// 弾更新（すべての弾を更新）
+	// 弾更新
 	for (PlayerBullet* bullet : bullets_) {
 		bullet->Update();
 	}
@@ -149,90 +194,136 @@ void Player::Update() {
 	// ImGui表示
 	ImGui::Begin("Player");
 	ImGui::SliderFloat3("Position", &worldTransform_.translation_.x, -15.0f, 15.0f);
+	ImGui::Text("OnGround: %s  Slow: %d  JumpSeal: %d  SkillCD: %d", onGround_ ? "true" : "false", slowTimer_, jumpSealTimer_, skillCooldown_);
 	ImGui::End();
 }
 
 void Player::Attack() {
-	// SPACEキーが押された時のみ発射（手動発射）
-	if (input_->TriggerKey(DIK_SPACE)) {
-		constexpr float kBulletSpeed = 1.0f;
-		constexpr float kSearchRadius = 50.0f; // ロックオン対象を探す有効範囲
-		Vector3 playerPos = GetWorldPosition();
+	const bool leftDown = input_->IsPressMouse(0);
+	const bool rightDown = input_->IsPressMouse(1);
+	const bool leftTrigger = leftDown && !prevLeftMouse_;
+	const bool rightTrigger = rightDown && !prevRightMouse_;
+	prevLeftMouse_ = leftDown;
+	prevRightMouse_ = rightDown;
 
-		Vector3 targetPos{};
-		bool targetFound = false;
-		float minDistance = FLT_MAX;
+	if (skillCooldown_ > 0) {
+		--skillCooldown_;
+	}
 
-		// 敵および敵弾の中から最も距離が近いオブジェクトを検索（自動狙い）
-		if (enemies_) {
-			for (const Enemy* enemy : *enemies_) {
-				if (enemy->IsDead()) {
-					continue;
-				}
-
-				// 1. 敵本体の距離チェック
-				Vector3 ePos = enemy->GetWorldPosition();
-				Vector3 diff = {ePos.x - playerPos.x, ePos.y - playerPos.y, ePos.z - playerPos.z};
-				float dist = Length(diff);
-				if (dist < minDistance && dist <= kSearchRadius) {
-					minDistance = dist;
-					targetPos = ePos;
-					targetFound = true;
-				}
-
-				// 2. 敵が発射した敵弾の距離チェック
-				for (const EnemyBullet* bullet : enemy->GetBullets()) {
-					if (bullet->IsDead()) {
-						continue;
-					}
-					Vector3 bPos = bullet->GetWorldPosition();
-					Vector3 bDiff = {bPos.x - playerPos.x, bPos.y - playerPos.y, bPos.z - playerPos.z};
-					float bDist = Length(bDiff);
-					if (bDist < minDistance && bDist <= kSearchRadius) {
-						minDistance = bDist;
-						targetPos = bPos;
-						targetFound = true;
-					}
-				}
-			}
-		}
-
-		Vector3 velocity{};
-		if (targetFound) {
-			// 最寄りの敵・敵弾へ向けた速度ベクトルを算出（自動エイム）
-			Vector3 dir = Normalize({targetPos.x - playerPos.x, targetPos.y - playerPos.y, targetPos.z - playerPos.z});
-			velocity = {dir.x * kBulletSpeed, dir.y * kBulletSpeed, dir.z * kBulletSpeed};
-		} else {
-			// ターゲットが存在しない場合は自機の正面方向(+Y)へ発射
-			Vector3 defaultDir(0.0f, kBulletSpeed, 0.0f);
-			velocity = TransformNormal(defaultDir, worldTransform_.matWorld_);
-		}
-
-		// 弾を生成し、初期化
-		PlayerBullet* newBullet = new PlayerBullet();
-		newBullet->Initialize(model_, worldTransform_.translation_, velocity);
-
-		// ★ 追加: 命中時のパーティクル発生システムを設定
-		newBullet->SetEffectParticleSystem(effectParticles_);
-
-		// ★ プレイヤーの弾にも衝突属性とマスクを設定（プレイヤー陣営として扱う）
-		newBullet->SetCollisionAttribute(kCollisionAttributePlayer);
-		newBullet->SetCollisionMask(~kCollisionAttributePlayer);
-
-		// 弾を登録
-		bullets_.push_back(newBullet);
+	if (leftTrigger) {
+		FireNormalBullet();
+	}
+	if (rightTrigger && skillCooldown_ <= 0) {
+		FireSkillBullet();
 	}
 }
 
+void Player::FireNormalBullet() {
+	constexpr float kBulletSpeed = 1.0f;
+	constexpr float kSearchRadius = 50.0f;
+	Vector3 playerPos = GetWorldPosition();
+
+	Vector3 targetPos{};
+	bool targetFound = false;
+	float minDistance = FLT_MAX;
+
+	if (enemies_) {
+		for (const Enemy* enemy : *enemies_) {
+			if (enemy->IsDead()) {
+				continue;
+			}
+
+			Vector3 ePos = enemy->GetWorldPosition();
+			Vector3 diff = {ePos.x - playerPos.x, ePos.y - playerPos.y, ePos.z - playerPos.z};
+			float dist = Length(diff);
+			if (dist < minDistance && dist <= kSearchRadius) {
+				minDistance = dist;
+				targetPos = ePos;
+				targetFound = true;
+			}
+
+			for (const EnemyBullet* bullet : enemy->GetBullets()) {
+				if (bullet->IsDead()) {
+					continue;
+				}
+				Vector3 bPos = bullet->GetWorldPosition();
+				Vector3 bDiff = {bPos.x - playerPos.x, bPos.y - playerPos.y, bPos.z - playerPos.z};
+				float bDist = Length(bDiff);
+				if (bDist < minDistance && bDist <= kSearchRadius) {
+					minDistance = bDist;
+					targetPos = bPos;
+					targetFound = true;
+				}
+			}
+		}
+	}
+
+	Vector3 velocity{};
+	if (targetFound) {
+		Vector3 dir = Normalize({targetPos.x - playerPos.x, targetPos.y - playerPos.y, targetPos.z - playerPos.z});
+		velocity = {dir.x * kBulletSpeed, dir.y * kBulletSpeed, dir.z * kBulletSpeed};
+	} else {
+		Vector3 defaultDir(0.0f, kBulletSpeed, 0.0f);
+		velocity = TransformNormal(defaultDir, worldTransform_.matWorld_);
+	}
+
+	PlayerBullet* newBullet = new PlayerBullet();
+	newBullet->Initialize(model_, worldTransform_.translation_, velocity);
+	newBullet->SetEffectParticleSystem(effectParticles_);
+	newBullet->SetCollisionAttribute(kCollisionAttributePlayer);
+	newBullet->SetCollisionMask(~kCollisionAttributePlayer);
+
+	bullets_.push_back(newBullet);
+}
+
+void Player::FireSkillBullet() {
+	constexpr int32_t kSkillCooldownFrames = 45;
+	constexpr float kSkillSearchRadius = 60.0f;
+
+	if (!enemies_) {
+		return;
+	}
+
+	Enemy* target = SkillBullet::FindNearestEnemy(*enemies_, GetWorldPosition(), kSkillSearchRadius);
+	if (!target) {
+		return;
+	}
+
+	SkillBullet* bullet = new SkillBullet();
+	bullet->Initialize(model_, worldTransform_.translation_, enemies_, target, skillCurveRight_);
+	skillCurveRight_ = !skillCurveRight_;
+
+	bullet->SetEffectParticleSystem(effectParticles_);
+	bullet->SetCollisionAttribute(kCollisionAttributePlayer);
+	bullet->SetCollisionMask(~kCollisionAttributePlayer);
+
+	bullets_.push_back(bullet);
+	skillCooldown_ = kSkillCooldownFrames;
+}
+
+void Player::ApplyStatus(StatusEffect effect, int32_t frames) {
+	switch (effect) {
+	case StatusEffect::Slow:
+		slowTimer_ = (std::max)(slowTimer_, frames);
+		break;
+	case StatusEffect::JumpSeal:
+		jumpSealTimer_ = (std::max)(jumpSealTimer_, frames);
+		break;
+	default:
+		break;
+	}
+}
+
+void Player::Knockback(const Vector3& impulse) { worldTransform_.translation_.x += impulse.x; }
+
 void Player::OnCollision() {
-	// 当たっても何もしない（仕様通り）
+	// 当たっても何もしない
 }
 
 void Player::Draw(KamataEngine::Camera* camera) {
 	Model::PreDraw();
 	model_->Draw(worldTransform_, *camera, textureHandle_);
 
-	// 弾描画
 	for (PlayerBullet* bullet : bullets_) {
 		bullet->Draw(*camera);
 	}
@@ -240,11 +331,9 @@ void Player::Draw(KamataEngine::Camera* camera) {
 }
 
 KamataEngine::Vector3 Player::GetWorldPosition() const {
-	// ワールド行列から平行移動成分を取り出す
 	KamataEngine::Vector3 worldPos;
 	worldPos.x = worldTransform_.matWorld_.m[3][0];
 	worldPos.y = worldTransform_.matWorld_.m[3][1];
 	worldPos.z = worldTransform_.matWorld_.m[3][2];
-
 	return worldPos;
 }
