@@ -64,7 +64,6 @@ Bounds CalcBounds(Model* model) {
 // 回転角(Euler角)から、モデルのローカル正面(+Z)がワールドで向いている単位ベクトルを計算する
 Vector3 CalcForwardFromRotation(const Vector3& rotation) {
 	const Matrix4x4 rotMat = MakeAffineMatrix({1.0f, 1.0f, 1.0f}, rotation, {0.0f, 0.0f, 0.0f});
-	// ローカル +Z (0, 0, 1) に回転行列を適用（行ベクトル基準: 3行目 m[2][0..2]）
 	Vector3 fwd = {rotMat.m[2][0], rotMat.m[2][1], rotMat.m[2][2]};
 	const float len = std::sqrt(fwd.x * fwd.x + fwd.y * fwd.y + fwd.z * fwd.z);
 	if (len > 0.0001f) {
@@ -75,6 +74,60 @@ Vector3 CalcForwardFromRotation(const Vector3& rotation) {
 	return fwd;
 }
 } // namespace
+
+// 回転角(Euler角)に対して、モデルのローカルZ軸(正面軸)周りに180度回転を加えたEuler角を返す
+Vector3 AddLocalZRotationPi(const Vector3& baseRot) {
+	// ローカル空間でのZ軸180度回転は X と Y を反転させるため、
+	// M_localZ(pi) * M_base(rx, ry, rz) の回転成分を計算してEuler角(YXZ順)に分解する
+	const Matrix4x4 mBase = MakeAffineMatrix({1.0f, 1.0f, 1.0f}, baseRot, {0.0f, 0.0f, 0.0f});
+	// ローカルZ軸180度回転 = 行0(ローカルX)と行1(ローカルY)の符号を反転
+	const float r00 = -mBase.m[0][0], r01 = -mBase.m[0][1], r02 = -mBase.m[0][2];
+	const float r11 = -mBase.m[1][1];
+	const float r20 = mBase.m[2][0], r21 = mBase.m[2][1], r22 = mBase.m[2][2];
+
+	Vector3 out{};
+	// KamataEngine の MakeAffineMatrix は R = Rz * Rx * Ry（行ベクトル基準: v * Rz * Rx * Ry）
+	const float sinX = std::clamp(-r21, -1.0f, 1.0f);
+	out.x = std::asin(sinX);
+	const float cosX = std::cos(out.x);
+	if (std::abs(cosX) > 0.0001f) {
+		out.y = std::atan2(r20, r22);
+		out.z = std::atan2(r01, r11);
+	} else {
+		out.y = std::atan2(-r02, r00);
+		out.z = 0.0f;
+	}
+	return out;
+}
+
+// 回転角(Euler角)に対して、モデルのローカルZ軸(正面軸)周りに指定角度(ラジアン)回転を加えたEuler角を返す
+Vector3 AddLocalZRotation(const Vector3& baseRot, float addAngle) {
+	const Matrix4x4 mBase = MakeAffineMatrix({1.0f, 1.0f, 1.0f}, baseRot, {0.0f, 0.0f, 0.0f});
+	const float c = std::cos(addAngle);
+	const float s = std::sin(addAngle);
+
+	// 行ベクトル基準(v * M_localZ * M_base)でローカルZ軸回転を合成
+	const float r00 = c * mBase.m[0][0] + s * mBase.m[1][0];
+	const float r01 = c * mBase.m[0][1] + s * mBase.m[1][1];
+	const float r02 = c * mBase.m[0][2] + s * mBase.m[1][2];
+	const float r11 = -s * mBase.m[0][1] + c * mBase.m[1][1];
+	const float r20 = mBase.m[2][0];
+	const float r21 = mBase.m[2][1];
+	const float r22 = mBase.m[2][2];
+
+	Vector3 out{};
+	const float sinX = std::clamp(-r21, -1.0f, 1.0f);
+	out.x = std::asin(sinX);
+	const float cosX = std::cos(out.x);
+	if (std::abs(cosX) > 0.0001f) {
+		out.y = std::atan2(r20, r22);
+		out.z = std::atan2(r01, r11);
+	} else {
+		out.y = std::atan2(-r02, r00);
+		out.z = 0.0f;
+	}
+	return out;
+}
 
 void BackgroundBox::ResetWallLightParams() {
 	const Vector3 defaultColor = {1.0f, 0.72f, 0.25f};
@@ -90,11 +143,10 @@ void BackgroundBox::ResetWallLightParams() {
 
 	starTwinkleAmount_ = 0.25f;
 	starTwinkleSpeed_ = 0.05f;
+	galaxyScaleMultiplier_ = 0.65f; // ← ここで初期サイズ倍率を指定（1.0f で壁幅いっぱい、0.5f で半分）
 }
 
 std::vector<BackgroundBox::StarSpawnData> BackgroundBox::LoadStarLayoutData(const std::string& filePath) const {
-	// 50個分の既定配置テーブル（4枚の壁にバランス良く散らしたベースデータ）
-	// {plateIndex, u(-0.9〜0.9), v(-0.9〜0.9), depth(1.0〜3.5), scale}
 	static const StarSpawnData kBaseTable[50] = {
 	    // 0: 奥の板（18個）
 	    {0, -0.84f, 0.74f,  1.4f, 1.8f},
@@ -184,14 +236,13 @@ std::vector<BackgroundBox::StarSpawnData> BackgroundBox::LoadStarLayoutData(cons
 		}
 	}
 
-	// ファイルが無い、または行数が150個に満たない場合は既定データで補完し、CSVを自動生成する
 	if (static_cast<int>(result.size()) < kMaxStars) {
 		static const int kPlatePattern[5] = {0, 0, 1, 2, 3};
 		for (int i = static_cast<int>(result.size()); i < kMaxStars; ++i) {
 			if (i < 50) {
 				result.push_back(kBaseTable[i]);
 			} else {
-				const int seq = i - 49; // 1 〜 100
+				const int seq = i - 49;
 				StarSpawnData d{};
 				d.plateIndex = kPlatePattern[i % 5];
 				d.u = (Halton(seq, 2) * 2.0f - 1.0f) * kStarMarginUV;
@@ -222,21 +273,13 @@ void BackgroundBox::BuildStarLightsFromStars() {
 	starLights_.reserve(stars_.size());
 
 	for (const auto& star : stars_) {
-		// 星の実際の回転角（rotation）から正面ベクトル（壁の内側を向く方向）を算出
-		// 0:奥壁 -> (0, 0, -1) Z軸手前方向へ
-		// 1:上壁 -> (0, -1, 0) Y軸下方向へ
-		// 2:下壁 -> (0, +1, 0) Y軸上方向へ
-		// 3:左壁 -> (+1, 0, 0) X軸右方向へ
 		const Vector3 forwardDir = CalcForwardFromRotation(star->rotation);
-
-		// 星のスケール（各軸の最大倍率）を取得
 		const float starScale = (std::max)({star->scale.x, star->scale.y, star->scale.z});
 
 		const int pIdx = std::clamp(star->plateIndex, 0, 3);
 		const WallLightParams& wallParam = wallLightParams_[static_cast<size_t>(pIdx)];
 		const bool isYWall = (pIdx == 1 || pIdx == 2);
 
-		// 壁ごとの surfaceMargin と追加座標オフセット(posOffset)を使ってライト座標を算出
 		const float baseThickness = isYWall ? (starModelFrontZ_ * starScale * 0.6f) : (starModelFrontZ_ * starScale);
 		const float pushDistance = baseThickness + wallParam.surfaceMargin;
 
@@ -251,100 +294,25 @@ void BackgroundBox::BuildStarLightsFromStars() {
 	}
 }
 
-void BackgroundBox::Initialize(Model* frameModel, Model* starModel, Model* moonModel) {
+void BackgroundBox::Initialize(Model* frameModel, Model* starModel, Model* moonModel, const std::array<Model*, 3>& galaxyModels) {
 	frameModel_ = frameModel;
 	starModel_ = starModel;
 	moonModel_ = moonModel;
+	galaxyModels_ = galaxyModels;
 
-	// 壁ごとのポイントライトパラメータを初期化
 	ResetWallLightParams();
+	ResetGalaxyParams();
 
-	// 星モデルのローカルサイズを計算（ポイントライトが星モデルのメッシュ内部に埋もれないよう正面側へ押し出す基準）
+	// 星モデルのローカルサイズを計算
 	const Bounds sb = CalcBounds(starModel);
 	const float starHalfX = (std::max)(std::abs(sb.minX), std::abs(sb.maxX));
 	const float starHalfY = (std::max)(std::abs(sb.minY), std::abs(sb.maxY));
 	const float starHalfZ = (std::max)(std::abs(sb.minZ), std::abs(sb.maxZ));
 	starModelRadius_ = (std::max)({starHalfX, starHalfY, starHalfZ});
-	// 星モデルの正面(+Z)側の厚み（最低でも starModelRadius_ の半分は確保）
 	starModelFrontZ_ = (std::max)(std::abs(sb.maxZ), starModelRadius_ * 0.5f);
 
-	// 板のサイズ(モデルの頂点から計算)。A=長辺(X)、B=短辺(Y)。板の正面はローカル+Z
-	const Bounds fb = CalcBounds(frameModel);
-	const float s = kPlateScale;
-	const float A = (fb.maxX - fb.minX) * s;
-	const float B = (fb.maxY - fb.minY) * s;
-	const float frontZ = fb.maxZ * s; // 正面までの距離(スケール後)
-
-	// 箱の半径。X方向=A、Y方向=B、Z方向=B（上下の板の短辺がZ方向を作る）
-	const float hx = A * 0.5f;
-	const float hy = B * 0.5f;
-	const float hz = B * 0.5f;
-
-	// 板：{内向き法線, 回転, スケール, 箱の中心から板の面までのオフセット}
-	struct PlateDef {
-		Vector3 normal;
-		Vector3 rotation;
-		Vector3 scale;
-		Vector3 face; // 箱の中心から、板の面(内側)への位置
-	};
-	const PlateDef defs[4] = {
-	    {{0, 0, -1}, {0, kPi, 0},         {s, s, s},         {0, 0, hz} }, // 0: 奥の壁（正面は -Z）
-	    {{0, -1, 0}, {kPi * 0.5f, 0, 0},  {s, s, s},         {0, hy, 0} }, // 1: 上の壁（正面は -Y）
-	    {{0, 1, 0},  {-kPi * 0.5f, 0, 0}, {s, s, s},         {0, -hy, 0}}, // 2: 下の壁（正面は +Y）
-	    {{1, 0, 0},  {0, kPi * 0.5f, 0},  {s * B / A, s, s}, {-hx, 0, 0}}, // 3: 左の壁（正面は +X）
-	};
-
-	for (int idx = 0; idx < 4; ++idx) {
-		const PlateDef& d = defs[idx];
-		auto plate = std::make_unique<Part>();
-		plate->worldTransform.Initialize();
-		plate->scale = d.scale;
-		plate->rotation = d.rotation;
-		plate->forward = d.normal; // 内向き法線方向をモデルの正面方向とする
-		plate->plateIndex = idx;
-		const float back = frontZ * d.scale.z / s;
-		plate->offset = {d.face.x - d.normal.x * back, d.face.y - d.normal.y * back, d.face.z - d.normal.z * back};
-		plates_.push_back(std::move(plate));
-	}
-
-	// 1. データ駆動テーブル（stars.csv）から最大150個分の星配置を読み込み、必ず壁の内側に収まるようクランプして生成する
-	const std::vector<StarSpawnData> starDataList = LoadStarLayoutData("Resources/data/stars.csv");
-	const int starCount = (std::min)(static_cast<int>(starDataList.size()), kMaxStars);
-	for (int i = 0; i < starCount; ++i) {
-		const StarSpawnData& sd = starDataList[static_cast<size_t>(i)];
-
-		const int plateIdx = std::clamp(sd.plateIndex, 0, 3);
-		const PlateDef& d = defs[plateIdx];
-		const float u = std::clamp(sd.u, -kStarMarginUV, kStarMarginUV);
-		const float v = std::clamp(sd.v, -kStarMarginUV, kStarMarginUV);
-		const float maxSafeDepth = (std::min)(kStarDepthMax, (std::min)(hx, (std::min)(hy, hz)) * 0.5f);
-		const float depth = std::clamp(sd.depth, kStarDepthMin, maxSafeDepth);
-		const float k = std::clamp(sd.scale, kStarScaleMin, kStarScaleMax);
-
-		auto star = std::make_unique<Part>();
-		star->worldTransform.Initialize();
-		star->scale = {k, k, k};
-		star->rotation = d.rotation;
-		star->forward = CalcForwardFromRotation(star->rotation); // 回転から正面方向を算出
-		star->plateIndex = plateIdx;
-
-		Vector3 p = d.face;
-		if (d.normal.z != 0.0f) { // 奥の板：XY平面
-			p.x = u * hx;
-			p.y = v * hy;
-		} else if (d.normal.y != 0.0f) { // 上下の板：XZ平面
-			p.x = u * hx;
-			p.z = v * hz;
-		} else { // 左の板：YZ平面
-			p.y = v * hy;
-			p.z = u * hz;
-		}
-		star->offset = {p.x + d.normal.x * depth, p.y + d.normal.y * depth, p.z + d.normal.z * depth};
-		stars_.push_back(std::move(star));
-	}
-
-	// 2. 生成された各星の座標・回転（壁が向いている方向）・スケールからポイントライト座標を構築する
-	BuildStarLightsFromStars();
+	// 銀河と星を構築（星のライトも内部で構築）
+	BuildGalaxiesAndStars();
 
 	// 月：X軸に 90度 (kPi * 0.5f) 回転を加えて縦に立たせる
 	moon_.worldTransform.Initialize();
@@ -360,7 +328,213 @@ void BackgroundBox::Initialize(Model* frameModel, Model* starModel, Model* moonM
 	};
 }
 
-// クラスのメンバ関数として追加
+void BackgroundBox::BuildGalaxiesAndStars() {
+	plates_.clear();
+	galaxies_.clear();
+	stars_.clear();
+
+	// 板のサイズ(モデルの頂点から計算)。A=長辺(X)、B=短辺(Y)。板の正面はローカル+Z
+	const Bounds fb = CalcBounds(frameModel_);
+	const float s = kPlateScale;
+	const float A = (fb.maxX - fb.minX) * s;
+	const float B = (fb.maxY - fb.minY) * s;
+	const float frontZ = fb.maxZ * s;
+
+	const float hx = A * 0.5f;
+	const float hy = B * 0.5f;
+	const float hz = B * 0.5f;
+
+	struct PlateDef {
+		Vector3 normal;
+		Vector3 rightDir;
+		Vector3 upDir;
+		Vector3 rotation;
+		Vector3 scale;
+		Vector3 face;
+		float halfWidth;
+		float halfHeight;
+	};
+	const PlateDef defs[4] = {
+	    {{0, 0, -1}, {1, 0, 0}, {0, 1, 0}, {0, kPi, 0},         {s, s, s},         {0, 0, hz},  hx, hy},
+	    {{0, -1, 0}, {1, 0, 0}, {0, 0, 1}, {kPi * 0.5f, 0, 0},  {s, s, s},         {0, hy, 0},  hx, hz},
+	    {{0, 1, 0},  {1, 0, 0}, {0, 0, 1}, {-kPi * 0.5f, 0, 0}, {s, s, s},         {0, -hy, 0}, hx, hz},
+	    {{1, 0, 0},  {0, 0, 1}, {0, 1, 0}, {0, kPi * 0.5f, 0},  {s * B / A, s, s}, {-hx, 0, 0}, hz, hy},
+	};
+
+	for (int idx = 0; idx < 4; ++idx) {
+		const PlateDef& d = defs[idx];
+		auto plate = std::make_unique<Part>();
+		plate->worldTransform.Initialize();
+		plate->scale = d.scale;
+		plate->rotation = d.rotation;
+		plate->forward = d.normal;
+		plate->plateIndex = idx;
+		const float back = frontZ * d.scale.z / s;
+		plate->offset = {d.face.x - d.normal.x * back, d.face.y - d.normal.y * back, d.face.z - d.normal.z * back};
+		plates_.push_back(std::move(plate));
+	}
+
+	// =========================================================================
+	// 1. 4つの壁面すべてに galaxy1 -> galaxy2 -> galaxy3 を配置
+	// =========================================================================
+	struct GalaxyBoundsInfo {
+		Bounds b;
+		float width = 1.0f;
+		float height = 1.0f;
+		float centerX = 0.0f;
+		float centerY = 0.0f;
+		float backZ = 0.5f;
+	};
+	std::array<GalaxyBoundsInfo, 3> gInfos{};
+	float totalRawWidth = 0.0f;
+	float maxRawHeight = 0.0f;
+	for (int g = 0; g < 3; ++g) {
+		assert(galaxyModels_[g] != nullptr);
+		const Bounds gb = CalcBounds(galaxyModels_[g]);
+		gInfos[g].b = gb;
+		gInfos[g].width = gb.maxX - gb.minX;
+		gInfos[g].height = gb.maxY - gb.minY;
+		gInfos[g].centerX = (gb.minX + gb.maxX) * 0.5f;
+		gInfos[g].centerY = (gb.minY + gb.maxY) * 0.5f;
+		gInfos[g].backZ = (std::max)(std::abs(gb.minZ), std::abs(gb.maxZ));
+		totalRawWidth += gInfos[g].width;
+		maxRawHeight = (std::max)(maxRawHeight, gInfos[g].height);
+	}
+
+	struct GalaxyCollider2D {
+		int plateIndex = 0;
+		float uPos = 0.0f;
+		float vPos = 0.0f;
+		float radiusU = 1.0f;
+		float radiusV = 1.0f;
+	};
+	std::vector<GalaxyCollider2D> galaxyColliders;
+	galaxyColliders.reserve(12);
+	galaxies_.reserve(12);
+
+	const float degToRad = kPi / 180.0f;
+
+	for (int plateIdx = 0; plateIdx < 4; ++plateIdx) {
+		const PlateDef& d = defs[plateIdx];
+
+		const float gScale = (std::min)((d.halfWidth * 1.72f) / (totalRawWidth * 1.06f), (d.halfHeight * 1.44f) / maxRawHeight) * 1.25f * galaxyScaleMultiplier_;
+		const float unitW = (totalRawWidth / 3.0f) * gScale;
+		const float baseGap = unitW * 0.03f;
+		const float gap12 = -baseGap * 14.5f;
+
+		const float startU = -(totalRawWidth * gScale + gap12 + baseGap) * 0.5f;
+		const float w0 = gInfos[0].width * gScale;
+		const float w1 = gInfos[1].width * gScale;
+		const float w2 = gInfos[2].width * gScale;
+		const float centerUs[3] = {
+		    startU + w0 * 0.5f + unitW * galaxyParams_[0].uShift,
+		    startU + w0 + gap12 + w1 * 0.5f + unitW * galaxyParams_[1].uShift,
+		    startU + w0 + gap12 + w1 + baseGap + w2 * 0.5f + unitW * galaxyParams_[2].uShift,
+		};
+
+		const float baseV = (plateIdx == 3) ? (-d.halfHeight * 0.12f) : 0.0f;
+
+		for (int g = 0; g < 3; ++g) {
+			const GalaxyAdjustParams& gp = galaxyParams_[static_cast<size_t>(g)];
+			const GalaxyBoundsInfo& gi = gInfos[g];
+			const float itemScale = gScale * gp.scaleMul;
+			const float centerU = centerUs[g];
+			const float targetV = baseV + d.halfHeight * gp.vRatio;
+
+			auto galaxy = std::make_unique<Part>();
+			galaxy->worldTransform.Initialize();
+			galaxy->scale = {itemScale, itemScale, itemScale};
+			galaxy->rotation = AddLocalZRotation(d.rotation, gp.rotZDeg * degToRad);
+			galaxy->forward = d.normal;
+			galaxy->plateIndex = plateIdx;
+			galaxy->modelIndex = g;
+
+			const float signCorr = (g == 2) ? -1.0f : 1.0f;
+			const float corrU = centerU - gi.centerX * itemScale * signCorr;
+			const float corrV = targetV + gi.centerY * itemScale * signCorr;
+			const float depth = gi.backZ * itemScale + 1.2f;
+
+			galaxy->offset = {
+			    d.face.x + d.rightDir.x * corrU + d.upDir.x * corrV + d.normal.x * depth,
+			    d.face.y + d.rightDir.y * corrU + d.upDir.y * corrV + d.normal.y * depth,
+			    d.face.z + d.rightDir.z * corrU + d.upDir.z * corrV + d.normal.z * depth,
+			};
+			galaxies_.push_back(std::move(galaxy));
+
+			galaxyColliders.push_back({plateIdx, centerU, targetV, gi.width * itemScale * 0.55f + 1.5f, gi.height * itemScale * 0.55f + 1.5f});
+		}
+	}
+
+	// =========================================================================
+	// 2. データ駆動テーブル（stars.csv）から星を生成
+	// =========================================================================
+	const std::vector<StarSpawnData> starDataList = LoadStarLayoutData("Resources/data/stars.csv");
+	const int starCount = (std::min)(static_cast<int>(starDataList.size()), kMaxStars);
+	for (int i = 0; i < starCount; ++i) {
+		const StarSpawnData& sd = starDataList[static_cast<size_t>(i)];
+
+		const int plateIdx = std::clamp(sd.plateIndex, 0, 3);
+		const PlateDef& d = defs[plateIdx];
+		const float u = std::clamp(sd.u, -kStarMarginUV, kStarMarginUV);
+		const float v = std::clamp(sd.v, -kStarMarginUV, kStarMarginUV);
+		const float maxSafeDepth = (std::min)(kStarDepthMax, (std::min)(hx, (std::min)(hy, hz)) * 0.5f);
+		const float depth = std::clamp(sd.depth, kStarDepthMin, maxSafeDepth);
+		const float k = std::clamp(sd.scale, kStarScaleMin, kStarScaleMax);
+
+		float posU = u * d.halfWidth;
+		float posV = v * d.halfHeight;
+		const float starRadius = starModelRadius_ * k + 0.8f;
+
+		for (int iter = 0; iter < 4; ++iter) {
+			bool moved = false;
+			for (const auto& gc : galaxyColliders) {
+				if (gc.plateIndex != plateIdx) {
+					continue;
+				}
+				const float dx = posU - gc.uPos;
+				const float dy = posV - gc.vPos;
+				const float limitU = gc.radiusU + starRadius;
+				const float limitV = gc.radiusV + starRadius;
+				if (std::abs(dx) < limitU && std::abs(dy) < limitV) {
+					const float signV = (dy >= 0.0f) ? 1.0f : -1.0f;
+					posV = gc.vPos + signV * limitV;
+					const float maxV = d.halfHeight * kStarMarginUV;
+					if (std::abs(posV) > maxV) {
+						posV = gc.vPos - signV * limitV;
+						posV = std::clamp(posV, -maxV, maxV);
+					}
+					moved = true;
+				}
+			}
+			if (!moved) {
+				break;
+			}
+		}
+
+		auto star = std::make_unique<Part>();
+		star->worldTransform.Initialize();
+		star->scale = {k, k, k};
+		star->rotation = d.rotation;
+		star->forward = CalcForwardFromRotation(star->rotation);
+		star->plateIndex = plateIdx;
+
+		star->offset = {
+		    d.face.x + d.rightDir.x * posU + d.upDir.x * posV + d.normal.x * depth, d.face.y + d.rightDir.y * posU + d.upDir.y * posV + d.normal.y * depth,
+		    d.face.z + d.rightDir.z * posU + d.upDir.z * posV + d.normal.z * depth};
+		stars_.push_back(std::move(star));
+	}
+
+	// 3. 星のポイントライト再構築
+	BuildStarLightsFromStars();
+}
+
+void BackgroundBox::ResetGalaxyParams() {
+	galaxyParams_[0] = {1.902f, 0.625f, -0.450f, 195.0f}; // galaxy1
+	galaxyParams_[1] = {1.834f, 0.902f, -0.030f, 180.0f}; // galaxy2
+	galaxyParams_[2] = {1.682f, -0.450f, 0.450f, 165.0f}; // galaxy3
+	galaxyScaleMultiplier_ = 1.0f;
+}
+
 Vector3 BackgroundBox::GetMoonCenterWorldPosition() const {
 	const Matrix4x4& m = moon_.worldTransform.matWorld_;
 	return {
@@ -380,13 +554,15 @@ void BackgroundBox::UpdatePart(Part& part, const Vector3& base) {
 }
 
 void BackgroundBox::Update(const Vector3& playerPos, LightGroup* lightGroup) {
-	// 箱の中心：X・Yともにプレイヤーの移動に遅れなく追従させる
 	firstUpdate_ = false;
 	centerY_ = playerPos.y;
 	const Vector3 center = {playerPos.x, centerY_, 0.0f};
 
 	for (auto& plate : plates_) {
 		UpdatePart(*plate, center);
+	}
+	for (auto& galaxy : galaxies_) {
+		UpdatePart(*galaxy, center);
 	}
 	for (auto& star : stars_) {
 		UpdatePart(*star, center);
@@ -404,13 +580,11 @@ void BackgroundBox::Update(const Vector3& playerPos, LightGroup* lightGroup) {
 }
 
 void BackgroundBox::UpdateStarLights(const Vector3& center, LightGroup* lightGroup) {
-	// LightGroup のポイントライト総数（10個）から、ランタン(0)と月(1)を引いた残り（8個）を使う
 	const int availableLights = static_cast<int>(LightGroup::kPointLightNum) - kFirstStarLightIndex;
 	if (availableLights <= 0 || starLights_.empty()) {
 		return;
 	}
 
-	// 壁ごと（0:奥, 1:上, 2:下, 3:左）に、カメラ・画面中央から見やすい順でソートする
 	struct LightCandidate {
 		size_t index;
 		float score;
@@ -422,7 +596,6 @@ void BackgroundBox::UpdateStarLights(const Vector3& center, LightGroup* lightGro
 		const int pIdx = std::clamp(lp.plateIndex, 0, 3);
 		const Vector3 worldPos = {center.x + lp.offset.x, center.y + lp.offset.y, center.z + lp.offset.z};
 
-		// X中央に近い星を優先し、Y軸向きの壁(1, 2)は奥側(Z > 0)に映りやすい星を優先する
 		float score = lp.offset.x * lp.offset.x;
 		if (pIdx == 1 || pIdx == 2) {
 			score += (lp.offset.z < 0.0f) ? (lp.offset.z * lp.offset.z * 2.0f) : 0.0f;
@@ -437,7 +610,6 @@ void BackgroundBox::UpdateStarLights(const Vector3& center, LightGroup* lightGro
 		std::sort(perPlate[p].begin(), perPlate[p].end(), [](const LightCandidate& a, const LightCandidate& b) { return a.score < b.score; });
 	}
 
-	// 4枚の壁からそれぞれの quota 設定に応じて最大8個を選ぶ
 	std::vector<LightCandidate> selected;
 	selected.reserve(availableLights);
 
@@ -449,7 +621,6 @@ void BackgroundBox::UpdateStarLights(const Vector3& center, LightGroup* lightGro
 		}
 	}
 
-	// 枠が余っていれば残りの星から補充する
 	for (int p = 0; p < 4 && static_cast<int>(selected.size()) < availableLights; ++p) {
 		const int quota = (std::max)(0, wallLightParams_[static_cast<size_t>(p)].quota);
 		for (size_t k = static_cast<size_t>(quota); k < perPlate[p].size() && static_cast<int>(selected.size()) < availableLights; ++k) {
@@ -457,7 +628,6 @@ void BackgroundBox::UpdateStarLights(const Vector3& center, LightGroup* lightGro
 		}
 	}
 
-	// 選ばれた星に各壁ごとのポイントライト設定を適用する（0=ランタン, 1=月 は触らない）
 	const int activeCount = static_cast<int>(selected.size());
 	for (int i = 0; i < activeCount; ++i) {
 		const int lightIndex = kFirstStarLightIndex + i;
@@ -479,7 +649,6 @@ void BackgroundBox::UpdateStarLights(const Vector3& center, LightGroup* lightGro
 		lightGroup->SetPointLightPos(lightIndex, cand.worldPos);
 	}
 
-	// 余ったポイントライトスロットがある場合は無効化する
 	for (int i = activeCount; i < availableLights; ++i) {
 		lightGroup->SetPointLightActive(kFirstStarLightIndex + i, false);
 	}
@@ -498,9 +667,36 @@ void BackgroundBox::DrawImGui() {
 		ImGui::SliderFloat("Twinkle Amount", &starTwinkleAmount_, 0.0f, 1.0f);
 		ImGui::SliderFloat("Twinkle Speed", &starTwinkleSpeed_, 0.0f, 0.3f);
 
-		if (ImGui::Button("Reset All Walls")) {
-			ResetWallLightParams();
-			BuildStarLightsFromStars();
+		ImGui::Separator();
+
+		// ★ 銀河1〜3の調整UI
+		if (ImGui::CollapsingHeader("Galaxies (1 - 3)", ImGuiTreeNodeFlags_DefaultOpen)) {
+			bool rebuildGalaxies = false;
+			if (ImGui::SliderFloat("All Galaxy Scale", &galaxyScaleMultiplier_, 0.1f, 2.5f)) {
+				rebuildGalaxies = true;
+			}
+			if (ImGui::Button("Reset Galaxies")) {
+				ResetGalaxyParams();
+				rebuildGalaxies = true;
+			}
+
+			static const char* kGalaxyLabels[3] = {"Galaxy 1 (Left)", "Galaxy 2 (Center)", "Galaxy 3 (Right)"};
+			for (int g = 0; g < 3; ++g) {
+				ImGui::PushID(100 + g);
+				if (ImGui::TreeNodeEx(kGalaxyLabels[g], ImGuiTreeNodeFlags_DefaultOpen)) {
+					GalaxyAdjustParams& gp = galaxyParams_[static_cast<size_t>(g)];
+					rebuildGalaxies |= ImGui::SliderFloat("Scale Mul", &gp.scaleMul, 0.1f, 3.5f);
+					rebuildGalaxies |= ImGui::SliderFloat("Pos X (U Shift)", &gp.uShift, -2.5f, 2.5f);
+					rebuildGalaxies |= ImGui::SliderFloat("Pos Y (V Ratio)", &gp.vRatio, -1.0f, 1.0f);
+					rebuildGalaxies |= ImGui::SliderFloat("Rot Z (Deg)", &gp.rotZDeg, 0.0f, 360.0f);
+					ImGui::TreePop();
+				}
+				ImGui::PopID();
+			}
+
+			if (rebuildGalaxies) {
+				BuildGalaxiesAndStars();
+			}
 		}
 
 		ImGui::Separator();
@@ -536,10 +732,12 @@ void BackgroundBox::DrawImGui() {
 }
 
 void BackgroundBox::Draw(const Camera& camera) {
-	// 薄い板・星・月なので両面描画（向きに依存しない）
 	Model::PreDraw(Model::CullingMode::kNone);
 	for (auto& plate : plates_) {
 		frameModel_->Draw(plate->worldTransform, camera);
+	}
+	for (auto& galaxy : galaxies_) {
+		galaxyModels_[galaxy->modelIndex]->Draw(galaxy->worldTransform, camera);
 	}
 	for (auto& star : stars_) {
 		starModel_->Draw(star->worldTransform, camera);

@@ -19,40 +19,55 @@ Enemy::~Enemy() {
 	bullets_.clear();
 }
 
-// Initialize 関数の実装（Playerを受け取るように変更）
-void Enemy::Initialize(Model* model, uint32_t textureHandle, Player* player, const Vector3& position, EnemyType type) {
+// Initialize 関数の実装（star1.obj 用にスケール・色・回転速度を種類別設定）
+void Enemy::Initialize(Model* model, Model* bulletModel, Player* player, const Vector3& position, EnemyType type) {
 	assert(model);
+	assert(bulletModel);
 	assert(player);
 	model_ = model;
-	textureHandle_ = textureHandle;
+	bulletModel_ = bulletModel;
 	player_ = player;
 
 	worldTransform_.Initialize();
 	worldTransform_.translation_ = position;
 
-	// 種類ごとの大きさ・発射間隔
+	objectColor_ = std::make_unique<ObjectColor>();
+	objectColor_->Initialize();
+
+	// 種類ごとの大きさ・色調（ライティング乗算）・回転速度・発射間隔
+	// ※ star1.obj の半径が約 2.1 のため、見た目・判定サイズに合わせてスケールを調整
 	type_ = type;
 	switch (type_) {
 	case EnemyType::Bomber:
-		baseScale_ = 0.9f;
+		baseScale_ = 0.55f;
+		baseColor_ = {1.0f, 0.25f, 0.15f, 1.0f}; // 赤橙（危険・自爆）
+		rotSpeedZ_ = 0.10f;                      // 高速回転
 		break;
 	case EnemyType::SlowShooter:
-		baseScale_ = 1.4f;
+		baseScale_ = 0.85f;
+		baseColor_ = {0.35f, 0.78f, 1.0f, 1.0f}; // シアンブルー（氷・スロー）
+		rotSpeedZ_ = 0.025f;
 		fireInterval_ = 90;
 		break;
 	case EnemyType::SealShooter:
-		baseScale_ = 1.6f;
+		baseScale_ = 0.95f;
+		baseColor_ = {0.88f, 0.35f, 1.0f, 1.0f}; // パープル（封印）
+		rotSpeedZ_ = -0.035f;                    // 逆回転
 		fireInterval_ = 90;
 		break;
-	default:
-		baseScale_ = 1.0f;
+	default: // EnemyType::Normal
+		baseScale_ = 0.65f;
+		baseColor_ = {1.0f, 0.92f, 0.45f, 1.0f}; // 黄金色（通常星）
+		rotSpeedZ_ = 0.03f;
 		fireInterval_ = kFireInterval;
 		break;
 	}
+
+	objectColor_->SetColor(baseColor_);
 	worldTransform_.scale_ = {baseScale_, baseScale_, baseScale_};
 
-	// ★ 当たり判定の半径を設定
-	SetRadius(1.0f * baseScale_);
+	// ★ 当たり判定の半径を設定（star1.obj の外径約 2.1 に合わせる）
+	SetRadius(2.0f * baseScale_);
 
 	// ★ 衝突属性とマスクを設定（自分は敵、相手は自分以外）
 	SetCollisionAttribute(kCollisionAttributeEnemy);
@@ -61,6 +76,14 @@ void Enemy::Initialize(Model* model, uint32_t textureHandle, Player* player, con
 	InitializeApproachPhase();
 }
 
+void Enemy::SetFuseFlash(float flashT) {
+	if (!objectColor_) {
+		return;
+	}
+	// flashT (0.0〜1.0) に応じて基準の赤橙から白熱色へ補間点滅させる
+	Vector4 flashColor = {baseColor_.x + (1.0f - baseColor_.x) * flashT, baseColor_.y + (1.0f - baseColor_.y) * flashT, baseColor_.z + (1.0f - baseColor_.z) * flashT, 1.0f};
+	objectColor_->SetColor(flashColor);
+}
 // GetWorldPosition を const 指定に合わせて修正
 Vector3 Enemy::GetWorldPosition() const {
 	Vector3 worldPos;
@@ -117,7 +140,7 @@ void Enemy::Fire() {
 	Vector3 velocity = {dir.x * kBulletSpeed, dir.y * kBulletSpeed, dir.z * kBulletSpeed};
 
 	EnemyBullet* newBullet = new EnemyBullet();
-	newBullet->Initialize(model_, enemyPos, velocity);
+	newBullet->Initialize(bulletModel_, enemyPos, velocity);
 
 	// ★ ここで弾に Player を渡す
 	newBullet->SetPlayer(player_);
@@ -184,24 +207,15 @@ void Enemy::Update() {
 		}
 	}
 
-	// 行列更新
+	// Z軸回転の更新
+	worldTransform_.rotation_.z += rotSpeedZ_;
+	const float c = std::cos(worldTransform_.rotation_.z);
+	const float s = std::sin(worldTransform_.rotation_.z);
+	const Vector3& sc = worldTransform_.scale_;
+
+	// 行列更新（Scale * RotZ * Trans）
 	worldTransform_.matWorld_ = {
-	    worldTransform_.scale_.x,
-	    0.0f,
-	    0.0f,
-	    0.0f,
-	    0.0f,
-	    worldTransform_.scale_.y,
-	    0.0f,
-	    0.0f,
-	    0.0f,
-	    0.0f,
-	    worldTransform_.scale_.z,
-	    0.0f,
-	    worldTransform_.translation_.x,
-	    worldTransform_.translation_.y,
-	    worldTransform_.translation_.z,
-	    1.0f};
+	    sc.x * c, sc.x * s, 0.0f, 0.0f, sc.y * -s, sc.y * c, 0.0f, 0.0f, 0.0f, 0.0f, sc.z, 0.0f, worldTransform_.translation_.x, worldTransform_.translation_.y, worldTransform_.translation_.z, 1.0f};
 	worldTransform_.TransferMatrix();
 
 	// 弾の更新
@@ -257,6 +271,7 @@ void Enemy::Explode() {
 			// 吹き飛ばす向きはXY平面（足場の上で動く平面）。真上にいる場合は後ろへ
 			float len = std::sqrt(diff.x * diff.x + diff.y * diff.y);
 			Vector3 dir = len > 0.001f ? Vector3{diff.x / len, diff.y / len, 0.0f} : Vector3{0.0f, -1.0f, 0.0f};
+			player_->TakeDamage(1); // ★ 追加：爆風でもHPを1減らす
 			player_->Knockback({dir.x * kKnockback, dir.y * kKnockback, 0.0f});
 			player_->ApplyStatus(StatusEffect::Slow, 120);
 		}
@@ -274,7 +289,8 @@ void Enemy::Explode() {
 
 void Enemy::Draw(const Camera& camera) {
 	Model::PreDraw();
-	model_->Draw(worldTransform_, camera, textureHandle_);
+	// テクスチャは star1.mtl の star1.png をそのまま使い、objectColor_ で種類ごとの色・明度を適用
+	model_->Draw(worldTransform_, camera, objectColor_.get());
 
 	for (EnemyBullet* bullet : bullets_) {
 		bullet->Draw(camera);

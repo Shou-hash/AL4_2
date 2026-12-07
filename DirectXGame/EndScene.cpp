@@ -67,14 +67,15 @@ void EndScene::Initialize() {
 	stage_->Initialize({modelGalaxy_[0], modelGalaxy_[1], modelGalaxy_[2]});
 	player_->SetStage(stage_);
 
-	// 背景（板4枚の箱＋星＋月）
+	// 背景（板4枚の箱＋銀河1〜3＋星＋月）＋設定看板（PictureFrame）
 	modelFrame_ = Model::CreateFromOBJ("PictureFrame");
 	modelStar_ = Model::CreateFromOBJ("star2");
 	modelMoon_ = Model::CreateFromOBJ("moon");
 	lighting_->Apply(modelFrame_);
 	lighting_->Apply(modelStar_);
+	lighting_->Apply(modelMoon_);
 	background_ = new BackgroundBox();
-	background_->Initialize(modelFrame_, modelStar_, modelMoon_);
+	background_->Initialize(modelFrame_, modelStar_, modelMoon_, {modelGalaxy_[0], modelGalaxy_[1], modelGalaxy_[2]});
 
 	// GPUパーティクル（雨）
 	modelParticle_ = Model::CreateFromOBJ("particle");

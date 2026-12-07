@@ -37,6 +37,10 @@ public:
 	// ★ 追加: 全カメラモードの距離・座標・回転を初期値に戻す
 	void ResetAllModeOffsets();
 
+	// ★ 追加: 指定カメラモード（0:TopDown, 1:ThirdPerson, 2:RightSide）の距離倍率を取得・設定
+	float GetModeDistanceScale(int index) const;
+	void SetModeDistanceScale(int index, float scale);
+
 private:
 	KamataEngine::Camera camera_;
 	Player* target_ = nullptr;

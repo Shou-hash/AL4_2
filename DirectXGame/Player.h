@@ -1,10 +1,12 @@
 #pragma once
 #include "3d/DebugCamera.h"
+#include "AnimatedModel.h" // ★ 追加
 #include "Collider.h"
 #include "Kamataengine.h"
 #include "PlayerBullet.h"
 #include "StatusEffect.h"
 #include <list>
+#include <memory> // ★ 追加
 
 class StageManager;
 class Enemy;
@@ -32,6 +34,13 @@ public:
 
 	void ApplyStatus(StatusEffect effect, int32_t frames);
 	void Knockback(const KamataEngine::Vector3& impulse);
+	void SetLightGroup(const KamataEngine::LightGroup* lightGroup); // ★ 追加
+
+	// ★ 追加: HP関連
+	static constexpr int kMaxHp = 5;
+	int GetHp() const { return hp_; }
+	bool IsDead() const { return hp_ <= 0; }
+	void TakeDamage(int amount = 1);
 
 private:
 	void Attack();
@@ -59,4 +68,12 @@ private:
 
 	int32_t slowTimer_ = 0;
 	int32_t jumpSealTimer_ = 0;
+
+	// ★ 追加: fish.glb 用
+	std::unique_ptr<AnimatedModel> animModel_;
+	uint32_t fishTextureHandle_ = 0u;
+	bool isAnimModelReady_ = false;
+
+	int hp_ = kMaxHp;
+	int32_t invincibleTimer_ = 0;
 };

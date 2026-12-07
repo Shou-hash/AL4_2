@@ -42,15 +42,36 @@ void Player::Initialize(KamataEngine::Model* model, uint32_t textureHandle) {
 	model_ = model;
 	textureHandle_ = textureHandle;
 
+	// ★ 追加: fish.glb と fish.png の読み込み
+	fishTextureHandle_ = TextureManager::Load("fish/fish.png");
+	animModel_ = std::make_unique<AnimatedModel>();
+	isAnimModelReady_ = animModel_->LoadFromFile("Resources/fish/fish.glb");
+	if (isAnimModelReady_ && animModel_->GetAnimationCount() > 0) {
+		animModel_->PlayByIndex(0, true, true);
+	}
+
+	hp_ = kMaxHp;
+	invincibleTimer_ = 0;
+
 	worldTransform_.Initialize();
 	input_ = Input::GetInstance();
 
 	// 開始位置：-Z軸側(空中)から落ちて最初の足場に着地する
 	worldTransform_.translation_ = {0.0f, 0.0f, -10.0f};
 
-	SetRadius(1.0f);
+	// ★ 描画方向をX軸・Z軸それぞれ90度回転（逆向きの軸があれば -1.5707963f に変更）
+	worldTransform_.rotation_.x = -1.5707963f;
+	worldTransform_.rotation_.z = -1.5707963f;
+
+	SetRadius(1.5f);
 	SetCollisionAttribute(kCollisionAttributePlayer);
 	SetCollisionMask(~kCollisionAttributePlayer);
+}
+
+void Player::SetLightGroup(const KamataEngine::LightGroup* lightGroup) {
+	if (animModel_) {
+		animModel_->SetLightGroup(lightGroup);
+	}
 }
 
 void Player::UpdateMatrix() {
@@ -80,7 +101,7 @@ void Player::Update() {
 	constexpr float kGravity = 0.02f;      // 重力(+Z方向へ引っ張る)
 	constexpr float kStepTolerance = 1.0f; // 登れる段差の許容値
 	constexpr float kFallLimitZ = 30.0f;   // 落下復帰ライン
-	constexpr float kFootHalfWidth = 1.6f; // 足元の当たり判定の半幅
+	constexpr float kFootHalfWidth = 1.3f; // fish.glb の横幅(約2.58)の半分
 
 	// 状態異常タイマー更新
 	if (slowTimer_ > 0) {
@@ -103,14 +124,19 @@ void Player::Update() {
 			return false;
 		}
 		outMinZ = FLT_MAX;
-		if (hitC)
+		if (hitC) {
 			outMinZ = (std::min)(outMinZ, zC);
-		if (hitL)
+		}
+		if (hitL) {
 			outMinZ = (std::min)(outMinZ, zL);
-		if (hitR)
+		}
+		if (hitR) {
 			outMinZ = (std::min)(outMinZ, zR);
+		}
 		return true;
 	};
+
+#ifdef _DEBUG
 
 	// ---- 左右(X軸)移動と壁(急な段差)判定 ----
 	float moveX = 0.0f;
@@ -122,6 +148,8 @@ void Player::Update() {
 		moveX += kMoveSpeedX;
 		worldTransform_.rotation_.z -= kRotSpeed;
 	}
+
+#endif // _DEBUG
 
 	if (moveX != 0.0f) {
 		float nextX = worldTransform_.translation_.x + moveX;
@@ -160,6 +188,10 @@ void Player::Update() {
 		}
 	}
 
+	if (invincibleTimer_ > 0) {
+		--invincibleTimer_;
+	}
+
 	if (!onGround_) {
 		velocityZ_ += kGravity;
 		worldTransform_.translation_.z += velocityZ_;
@@ -172,12 +204,20 @@ void Player::Update() {
 		}
 	}
 
-	// 落下限界を超えたら直前の足場の先頭へステージを巻き戻して復帰
+	// 落下限界を超えたらHPを1減らし、直前の足場の先頭へステージを巻き戻して復帰
 	if (stage_ && worldTransform_.translation_.z > kFallLimitZ) {
+		TakeDamage(1);
 		worldTransform_.translation_ = stage_->RewindAndGetRespawnPosition(worldTransform_.translation_.y);
 		velocityZ_ = 0.0f;
 		onGround_ = false;
 	}
+
+	if (isAnimModelReady_ && animModel_) {
+		animModel_->Update(1.0f / 60.0f);
+	}
+
+	Vector3 renderPos = worldTransform_.translation_;
+	renderPos.z -= 1.5f; // ピボット位置のズレ補正（必要に応じて調整）
 
 	// 行列の再計算
 	worldTransform_.matWorld_ = MakeAffineMatrix(worldTransform_.scale_, worldTransform_.rotation_, worldTransform_.translation_);
@@ -316,14 +356,31 @@ void Player::ApplyStatus(StatusEffect effect, int32_t frames) {
 
 void Player::Knockback(const Vector3& impulse) { worldTransform_.translation_.x += impulse.x; }
 
+void Player::TakeDamage(int amount) {
+	if (invincibleTimer_ > 0 || hp_ <= 0) {
+		return;
+	}
+	hp_ = (std::max)(0, hp_ - amount);
+	invincibleTimer_ = 60; // 1秒間の無敵時間
+}
+
 void Player::OnCollision() {
-	// 当たっても何もしない
+	// 敵本体や敵弾に当たったらHPを1減らす
+	TakeDamage(1);
 }
 
 void Player::Draw(KamataEngine::Camera* camera) {
-	Model::PreDraw();
-	model_->Draw(worldTransform_, *camera, textureHandle_);
+	// ★ プレイヤー本体は fish.glb（overrideTextureHandle に fish.png を指定）
+	if (isAnimModelReady_ && animModel_) {
+		animModel_->Draw(worldTransform_, *camera, fishTextureHandle_);
+	} else {
+		Model::PreDraw();
+		model_->Draw(worldTransform_, *camera, textureHandle_);
+		Model::PostDraw();
+	}
 
+	// ★ 弾は既存の model_ で描画
+	Model::PreDraw();
 	for (PlayerBullet* bullet : bullets_) {
 		bullet->Draw(*camera);
 	}

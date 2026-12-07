@@ -8,7 +8,7 @@ class EffectParticleSystem;
 
 class StageManager {
 public:
-	static constexpr float kPlayerHalfHeight = 1.0f;
+	static constexpr float kPlayerHalfHeight = 3.0f;
 
 	void Initialize(const std::vector<KamataEngine::Model*>& models);
 	void SetEffectParticleSystem(EffectParticleSystem* effectParticles) { effectParticles_ = effectParticles; }

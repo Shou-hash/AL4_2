@@ -7,12 +7,12 @@
 
 /// <summary>
 /// 背景。PictureFrame の板4枚（奥・上・下・左）で箱状の空間を組み、
-/// 内側に星(star2)をデータ駆動（CSVテーブル）で各板と同じ向きに最大150個配置し、左側に月(moon)を置く。
+/// 内側に星(star2)と銀河(galaxy1〜3)を各板と同じ向きに配置し、左側に月(moon)を置く。
 /// 手前(-Z)と右(+X)は、カメラがあるので開けてある。箱はプレイヤーに追従する。
 /// </summary>
 class BackgroundBox {
 public:
-	void Initialize(KamataEngine::Model* frameModel, KamataEngine::Model* starModel, KamataEngine::Model* moonModel);
+	void Initialize(KamataEngine::Model* frameModel, KamataEngine::Model* starModel, KamataEngine::Model* moonModel, const std::array<KamataEngine::Model*, 3>& galaxyModels);
 	void Update(const KamataEngine::Vector3& playerPos, KamataEngine::LightGroup* lightGroup = nullptr);
 	// 内部で Model::PreDraw(kNone)/PostDraw を行う
 	void Draw(const KamataEngine::Camera& camera);
@@ -20,7 +20,7 @@ public:
 	// 各壁のポイントライトパラメータをリアルタイム調整する ImGui ウィンドウを描画
 	void DrawImGui();
 
-	// ★ 追加: 月モデルの見た目上の中心ワールド座標を取得
+	// 月モデルの見た目上の中心ワールド座標を取得
 	KamataEngine::Vector3 GetMoonCenterWorldPosition() const;
 
 private:
@@ -31,6 +31,7 @@ private:
 		KamataEngine::Vector3 offset{0, 0, 0};  // 箱の中心からの位置
 		KamataEngine::Vector3 forward{0, 0, 1}; // モデルが向いている正面方向ベクトル
 		int plateIndex = 0;                     // 属している壁の番号（0:奥(-Z), 1:上(-Y), 2:下(+Y), 3:左(+X)）
+		int modelIndex = 0;                     // 銀河モデル番号（0:galaxy1, 1:galaxy2, 2:galaxy3）
 	};
 
 	// データ駆動用の星1個分の配置定義（必ず壁の内側に収まる正規化パラメータ）
@@ -60,6 +61,23 @@ private:
 		KamataEngine::Vector3 color{1.0f, 0.72f, 0.25f};   // ライトカラー(RGB)
 	};
 
+	// ★ 追加：銀河1〜3ごとの調整パラメータ（ImGui で編集可能）
+	struct GalaxyAdjustParams {
+		float scaleMul = 1.0f;  // 拡大倍率
+		float uShift = 0.0f;    // 横位置シフト（unitW に対する係数）
+		float vRatio = 0.0f;    // 縦位置比率（halfHeight に対する係数）
+		float rotZDeg = 180.0f; // ローカルZ回転角度（度数法）
+	};
+
+	// ImGui 用の壁パラメータを初期値にリセット
+	void ResetWallLightParams();
+
+	// ★ 追加：ImGui 用の銀河パラメータを初期値にリセット
+	void ResetGalaxyParams();
+
+	// 銀河（galaxy1〜3）の配置・大きさを構築する（星の重なり回避も再計算）
+	void BuildGalaxiesAndStars();
+
 	void UpdatePart(Part& part, const KamataEngine::Vector3& base);
 
 	// データ駆動テーブルから星の配置データを読み込む（ファイルが無い場合は最大150個分の既定データを生成・保存する）
@@ -71,15 +89,14 @@ private:
 	// 星のポイントライト: プレイヤーに近い星から優先してポイントライトを更新する
 	void UpdateStarLights(const KamataEngine::Vector3& center, KamataEngine::LightGroup* lightGroup);
 
-	// ImGui 用の壁パラメータを初期値にリセット
-	void ResetWallLightParams();
-
 	KamataEngine::Model* frameModel_ = nullptr;
 	KamataEngine::Model* starModel_ = nullptr;
 	KamataEngine::Model* moonModel_ = nullptr;
+	std::array<KamataEngine::Model*, 3> galaxyModels_{};
 
 	std::vector<std::unique_ptr<Part>> plates_;
 	std::vector<std::unique_ptr<Part>> stars_;
+	std::vector<std::unique_ptr<Part>> galaxies_; // 各壁に左→右の順で配置する銀河（4面×3個=12個）
 	std::vector<StarLightPart> starLights_;
 	Part moon_;
 
@@ -91,8 +108,10 @@ private:
 
 	// ---- ImGui 調整用パラメータ ----
 	std::array<WallLightParams, 4> wallLightParams_{};
-	float starTwinkleAmount_ = 0.25f; // 星のライトの瞬きの幅（0 〜 1）
-	float starTwinkleSpeed_ = 0.05f;  // 星の瞬き速度
+	std::array<GalaxyAdjustParams, 3> galaxyParams_{}; // ★ 追加：0:galaxy1, 1:galaxy2, 2:galaxy3
+	float starTwinkleAmount_ = 0.25f;                  // 星のライトの瞬きの幅（0 〜 1）
+	float starTwinkleSpeed_ = 0.05f;                   // 星の瞬き速度
+	float galaxyScaleMultiplier_ = 1.0f;               // 銀河（galaxy1〜3）全体の大きさ倍率
 
 	// ---- 固定定数 ----
 	static constexpr float kPlateScale = 2.5f;    // 板の拡大率

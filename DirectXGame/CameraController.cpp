@@ -180,6 +180,42 @@ void CameraController::Update() {
 	camera_.TransferMatrix();
 }
 
+float CameraController::GetModeDistanceScale(int index) const {
+	if (index < 0 || index >= 3) {
+		return 1.0f;
+	}
+	return modeDistanceScales_[index];
+}
+
+void CameraController::SetModeDistanceScale(int index, float scale) {
+	if (index < 0 || index >= 3) {
+		return;
+	}
+	if (scale < 0.25f) {
+		scale = 0.25f;
+	} else if (scale > 3.0f) {
+		scale = 3.0f;
+	}
+	modeDistanceScales_[index] = scale;
+
+	// 現在選択中のカメラモードであればカメラ位置も即時更新
+	int current = static_cast<int>(mode_);
+	targetOffset_ = {
+	    modeOffsets_[current].x * modeDistanceScales_[current],
+	    modeOffsets_[current].y * modeDistanceScales_[current],
+	    modeOffsets_[current].z * modeDistanceScales_[current],
+	};
+	targetRotation_ = modeRotations_[current];
+	if (target_) {
+		Vector3 p = target_->GetWorldPosition();
+		destination_ = {p.x + targetOffset_.x, p.y + targetOffset_.y, p.z + targetOffset_.z};
+		camera_.translation_ = destination_;
+		camera_.rotation_ = targetRotation_;
+		camera_.matView = MakeCameraViewMatrix(camera_.rotation_, camera_.translation_);
+		camera_.TransferMatrix();
+	}
+}
+
 void CameraController::DrawSettingsImGui() {
 	ImGui::Text("Camera Mode");
 	int currentMode = static_cast<int>(mode_);
