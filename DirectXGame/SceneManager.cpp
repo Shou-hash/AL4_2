@@ -12,6 +12,11 @@ void SceneManager::Initialize() {
 }
 
 void SceneManager::ChangeScene(SceneType nextScene) {
+	// ★ GameScene から切り替わる直前にリザルトを保存
+	if (currentScene_ == SceneType::Game && gameScene_) {
+		lastResult_ = gameScene_->GetGameResult();
+	}
+
 	// 既存シーンの解放
 	delete titleScene_;
 	titleScene_ = nullptr;
@@ -29,12 +34,13 @@ void SceneManager::ChangeScene(SceneType nextScene) {
 		titleScene_->Initialize();
 		break;
 	case SceneType::Game:
+		lastResult_ = GameResult{}; // 新規プレイ開始時にリセット
 		gameScene_ = new GameScene();
 		gameScene_->Initialize();
 		break;
 	case SceneType::End:
 		endScene_ = new EndScene();
-		endScene_->Initialize();
+		endScene_->Initialize(false, lastResult_);
 		break;
 	}
 }

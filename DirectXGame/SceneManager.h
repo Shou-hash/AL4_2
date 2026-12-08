@@ -1,5 +1,6 @@
 #pragma once
 #include "EndScene.h"
+#include "GameResult.h"
 #include "GameScene.h"
 #include "TitleScene.h"
 
@@ -36,4 +37,7 @@ private:
 	TitleScene* titleScene_ = nullptr;
 	GameScene* gameScene_ = nullptr;
 	EndScene* endScene_ = nullptr;
+
+	// ★ 追加: GameScene 終了時に集計したリザルトを一時保存して EndScene へ渡す
+	GameResult lastResult_{};
 };

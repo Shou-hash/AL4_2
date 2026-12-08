@@ -67,7 +67,6 @@ struct MaterialConstant {
 };
 
 std::wstring ResolveShaderPath(const std::wstring& fileName) {
-	// ファイル名の区切りが「.」(Particle.CS.hlsl)でも「_」(Particle_CS.hlsl)でも、見つかるようにする
 	std::wstring altName = fileName;
 	const size_t lastDot = altName.find_last_of(L'.');
 	for (size_t i = 0; i < lastDot; ++i) {
@@ -123,7 +122,7 @@ void EffectParticleSystem::Initialize(Model* model) {
 	assert(model);
 	model_ = model;
 
-	textureHandle_ = TextureManager::Load("white1x1.png"); // 予備(モデルに画像が無いときだけ使う)。ふだんは、Resources/particle のモデルの画像を貼る
+	textureHandle_ = TextureManager::Load("white1x1.png");
 
 	ID3D12Device* device = DirectXCommon::GetInstance()->GetDevice();
 	HRESULT hr;
@@ -154,11 +153,12 @@ void EffectParticleSystem::Initialize(Model* model) {
 		assert(SUCCEEDED(hr));
 
 		MaterialConstant* mapped = nullptr;
-		materialBuffer_->Map(0, nullptr, reinterpret_cast<void**>(&mapped));
-		mapped->color = {1.0f, 1.0f, 1.0f, 1.0f};
-		mapped->enableLighting = 0;
-		mapped->uvTransform = MakeIdentityMatrix();
-		materialBuffer_->Unmap(0, nullptr);
+		if (SUCCEEDED(materialBuffer_->Map(0, nullptr, reinterpret_cast<void**>(&mapped))) && mapped) {
+			mapped->color = {1.0f, 1.0f, 1.0f, 1.0f};
+			mapped->enableLighting = 0;
+			mapped->uvTransform = MakeIdentityMatrix();
+			materialBuffer_->Unmap(0, nullptr);
+		}
 	}
 
 	// ---- 4. コンピュートパイプライン（Particle.CS.hlsl）----
@@ -196,7 +196,6 @@ void EffectParticleSystem::Initialize(Model* model) {
 		ComPtr<ID3DBlob> vs = CompileShaderFromFile(L"Particle.VS.hlsl", "main", "vs_5_1");
 		ComPtr<ID3DBlob> ps = CompileShaderFromFile(L"Particle.PS.hlsl", "main", "ps_5_1");
 
-		// Mesh::VertexPosNormalUv と同じ頂点並び（POSITION -> NORMAL -> TEXCOORD）
 		D3D12_INPUT_ELEMENT_DESC layout[] = {
 		    {"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, D3D12_APPEND_ALIGNED_ELEMENT, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
 		    {"NORMAL",   0, DXGI_FORMAT_R32G32B32_FLOAT, 0, D3D12_APPEND_ALIGNED_ELEMENT, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
@@ -212,7 +211,7 @@ void EffectParticleSystem::Initialize(Model* model) {
 		D3D12_RENDER_TARGET_BLEND_DESC& rt = pso.BlendState.RenderTarget[0];
 		rt.BlendEnable = TRUE;
 		rt.SrcBlend = D3D12_BLEND_SRC_ALPHA;
-		rt.DestBlend = D3D12_BLEND_INV_SRC_ALPHA; // ★ 加算合成から通常アルファブレンドへ変更（白飛び防止）
+		rt.DestBlend = D3D12_BLEND_INV_SRC_ALPHA;
 		rt.BlendOp = D3D12_BLEND_OP_ADD;
 		rt.SrcBlendAlpha = D3D12_BLEND_ONE;
 		rt.DestBlendAlpha = D3D12_BLEND_INV_SRC_ALPHA;
@@ -243,17 +242,14 @@ void EffectParticleSystem::UpdateImGui(const Vector3& playerPos, const Vector3& 
 #ifdef _DEBUG
 	ImGui::Begin("EffectParticleSystem");
 
-	// ★ チェックONでカメラオフセットをパーティクル発生座標にする
 	if (ImGui::Checkbox("Camera Offset = Particle Pos", &useCameraOffsetPos_)) {
 		if (useCameraOffsetPos_) {
-			// チェックを入れた瞬間に自動で連続発生もONにしてすぐ確認できるようにする
 			debugAutoBurst_ = true;
 		}
 	}
 
 	Vector3 spawnPos{};
 	if (useCameraOffsetPos_) {
-		// カメラのターゲットオフセット（playerPos + cameraOffset）を基準座標にする
 		spawnPos = {
 		    playerPos.x + cameraOffset.x + debugOffset_[0],
 		    playerPos.y + cameraOffset.y + debugOffset_[1],
@@ -332,13 +328,13 @@ void EffectParticleSystem::EmitStageBack(const Vector3& backPos, int count, floa
 	b.position[2] = backPos.z;
 	b.count = static_cast<uint32_t>(count > 0 ? count : debugBurstCount_);
 	b.direction[0] = 0.0f;
-	b.direction[1] = directionY; // 上下(Y)の向き: +1 = 上・-1 = 下
+	b.direction[1] = directionY;
 	b.direction[2] = 0.0f;
 	b.spread = 0.85f;
 	b.color[0] = 0.45f;
 	b.color[1] = 0.85f;
 	b.color[2] = 1.00f;
-	b.color[3] = debugAlpha_; // ★ 透明度を抑えて画面が見えなくならないようにする
+	b.color[3] = debugAlpha_;
 	b.speedMin = 3.0f;
 	b.speedMax = debugSpeedMax_;
 	b.scaleMin = 0.15f;
@@ -364,7 +360,7 @@ void EffectParticleSystem::EmitBulletHit(const Vector3& hitPos, int count) {
 	b.color[0] = 1.00f;
 	b.color[1] = 0.80f;
 	b.color[2] = 0.25f;
-	b.color[3] = debugAlpha_; // ★ 透明度を抑えて画面が見えなくならないようにする
+	b.color[3] = debugAlpha_;
 	b.speedMin = 4.0f;
 	b.speedMax = debugSpeedMax_;
 	b.scaleMin = 0.15f;
@@ -375,6 +371,10 @@ void EffectParticleSystem::EmitBulletHit(const Vector3& hitPos, int count) {
 }
 
 void EffectParticleSystem::Draw(const Camera& camera, const Vector3& center) {
+	if (!csConstantBuffer_ || !particleBuffer_ || !computePipeline_ || !graphicsPipeline_ || !model_) {
+		return;
+	}
+
 	DirectXCommon* dxCommon = DirectXCommon::GetInstance();
 	ID3D12GraphicsCommandList* cl = dxCommon->GetCommandList();
 	ID3D12Resource* buffer = particleBuffer_.Get();
@@ -382,7 +382,6 @@ void EffectParticleSystem::Draw(const Camera& camera, const Vector3& center) {
 	const float dt = 1.0f / 60.0f;
 	time_ += dt;
 
-	// カメラのビュー行列の回転成分を転置して3Dビルボード回転行列を作成
 	Matrix4x4 billboard = MakeIdentityMatrix();
 	for (int r = 0; r < 3; ++r) {
 		for (int c = 0; c < 3; ++c) {
@@ -413,8 +412,12 @@ void EffectParticleSystem::Draw(const Camera& camera, const Vector3& center) {
 	pendingBursts_.clear();
 	reset_ = false;
 
+	// ★ Map() がデバイスロスト等で失敗した場合は nullptr 書き込みを防止
 	ParticleCSConstant* mappedCS = nullptr;
-	csConstantBuffer_->Map(0, nullptr, reinterpret_cast<void**>(&mappedCS));
+	HRESULT hr = csConstantBuffer_->Map(0, nullptr, reinterpret_cast<void**>(&mappedCS));
+	if (FAILED(hr) || !mappedCS) {
+		return;
+	}
 	std::memcpy(mappedCS, &params, sizeof(ParticleCSConstant));
 	csConstantBuffer_->Unmap(0, nullptr);
 
@@ -424,7 +427,6 @@ void EffectParticleSystem::Draw(const Camera& camera, const Vector3& center) {
 	cl->SetComputeRootUnorderedAccessView(1, buffer->GetGPUVirtualAddress());
 	cl->Dispatch((kTotalParticles + 255) / 256, 1, 1);
 
-	// UAV(書き込み) → 頂点シェーダから読む状態へ遷移
 	CD3DX12_RESOURCE_BARRIER toRead = CD3DX12_RESOURCE_BARRIER::Transition(buffer, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
 	cl->ResourceBarrier(1, &toRead);
 
@@ -446,7 +448,6 @@ void EffectParticleSystem::Draw(const Camera& camera, const Vector3& center) {
 	cl->SetGraphicsRootShaderResourceView(1, buffer->GetGPUVirtualAddress());
 
 	for (const auto& mesh : model_->GetMeshes()) {
-		// Resources/particle のモデルの画像(Material のテクスチャ)を貼る。無ければ、予備の白い画像
 		Material* material = mesh->GetMaterial();
 		const uint32_t textureHandle = (material && material->GetTextureHandle() != 0) ? material->GetTextureHandle() : textureHandle_;
 		TextureManager::GetInstance()->SetGraphicsRootDescriptorTable(cl, 2, textureHandle);
@@ -455,7 +456,6 @@ void EffectParticleSystem::Draw(const Camera& camera, const Vector3& center) {
 		cl->DrawIndexedInstanced(static_cast<UINT>(mesh->GetIndices().size()), kTotalParticles, 0, 0, 0);
 	}
 
-	// 次フレームのコンピュートのため UAV に戻す
 	CD3DX12_RESOURCE_BARRIER toWrite = CD3DX12_RESOURCE_BARRIER::Transition(buffer, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
 	cl->ResourceBarrier(1, &toWrite);
 }
@@ -468,8 +468,7 @@ void EffectParticleSystem::EmitStarTrail(const Vector3& pos, const Vector3& bull
 	b.position[0] = pos.x;
 	b.position[1] = pos.y;
 	b.position[2] = pos.z;
-	b.count = 2; // 毎フレーム〜数フレームごとに2粒ずつ散らす
-	// 弾の進行方向と逆向きにふわっと残す
+	b.count = 2;
 	b.direction[0] = -bulletVel.x;
 	b.direction[1] = -bulletVel.y + 0.15f;
 	b.direction[2] = -bulletVel.z;
@@ -483,7 +482,7 @@ void EffectParticleSystem::EmitStarTrail(const Vector3& pos, const Vector3& bull
 	b.scaleMin = 0.22f;
 	b.scaleMax = 0.45f;
 	b.lifeTime = 0.45f;
-	b.gravity = 1.0f; // ★ 1.0f で星形シェーダ(kind == 8)を使用
+	b.gravity = 1.0f;
 	pendingBursts_.push_back(b);
 	totalEmittedCount_ += b.count;
 }
@@ -500,7 +499,7 @@ void EffectParticleSystem::EmitColoredStarBurst(const Vector3& hitPos, const Vec
 	b.direction[0] = 0.0f;
 	b.direction[1] = 0.35f;
 	b.direction[2] = 0.0f;
-	b.spread = 1.0f; // 全方位に弾ける
+	b.spread = 1.0f;
 	b.color[0] = colorRGB.x;
 	b.color[1] = colorRGB.y;
 	b.color[2] = colorRGB.z;
@@ -510,7 +509,7 @@ void EffectParticleSystem::EmitColoredStarBurst(const Vector3& hitPos, const Vec
 	b.scaleMin = 0.30f;
 	b.scaleMax = 0.68f;
 	b.lifeTime = 0.55f;
-	b.gravity = 1.0f; // ★ 1.0f で星形シェーダ(kind == 8)を使用
+	b.gravity = 1.0f;
 	pendingBursts_.push_back(b);
 	totalEmittedCount_ += b.count;
 }
@@ -524,7 +523,6 @@ void EffectParticleSystem::EmitWaterDropletTrail(const KamataEngine::Vector3& po
 	b.position[1] = position.y;
 	b.position[2] = position.z;
 	b.count = 3;
-	// 弾の進行と逆向き＋少し下向きに散る水滴
 	b.direction[0] = -bulletVelocity.x * 0.4f;
 	b.direction[1] = -0.35f;
 	b.direction[2] = -bulletVelocity.z * 0.4f;
@@ -538,7 +536,65 @@ void EffectParticleSystem::EmitWaterDropletTrail(const KamataEngine::Vector3& po
 	b.scaleMin = 0.22f;
 	b.scaleMax = 0.42f;
 	b.lifeTime = 0.35f;
-	b.gravity = 2.0f; // ★ 2.0f を渡すことで Particle.CS / PS 側で kind=9（水滴）として描画される
+	b.gravity = 2.0f;
 	pendingBursts_.push_back(b);
 	totalEmittedCount_ += b.count;
+}
+
+void EffectParticleSystem::EmitShieldBreak(const KamataEngine::Vector3& pos) {
+	if (pendingBursts_.size() >= 8) {
+		return;
+	}
+	BurstSpawn b{};
+	b.position[0] = pos.x;
+	b.position[1] = pos.y;
+	b.position[2] = pos.z;
+	b.count = 36;
+	b.direction[0] = 0.0f;
+	b.direction[1] = 0.25f;
+	b.direction[2] = 0.0f;
+	b.spread = 1.0f;
+	b.color[0] = 0.35f;
+	b.color[1] = 0.92f;
+	b.color[2] = 1.00f;
+	b.color[3] = 0.95f;
+	b.speedMin = 4.5f;
+	b.speedMax = 13.5f;
+	b.scaleMin = 0.28f;
+	b.scaleMax = 0.65f;
+	b.lifeTime = 0.50f;
+	b.gravity = 1.0f; // 星形結晶パーティクル
+	pendingBursts_.push_back(b);
+	totalEmittedCount_ += b.count;
+}
+
+void EffectParticleSystem::EmitShieldCast(const KamataEngine::Vector3& moonPos, const KamataEngine::Vector3& starPos) {
+	// 月から星までの経路上に3段階の光の粒を発生させて「月がシールドを掛けた」視覚演出を作る
+	for (int step = 1; step <= 3; ++step) {
+		if (pendingBursts_.size() >= 8) {
+			break;
+		}
+		const float t = static_cast<float>(step) / 3.0f;
+		BurstSpawn b{};
+		b.position[0] = moonPos.x + (starPos.x - moonPos.x) * t;
+		b.position[1] = moonPos.y + (starPos.y - moonPos.y) * t;
+		b.position[2] = moonPos.z + (starPos.z - moonPos.z) * t;
+		b.count = 10;
+		b.direction[0] = (starPos.x - moonPos.x);
+		b.direction[1] = (starPos.y - moonPos.y);
+		b.direction[2] = (starPos.z - moonPos.z);
+		b.spread = 0.35f;
+		b.color[0] = 0.50f;
+		b.color[1] = 0.90f;
+		b.color[2] = 1.00f;
+		b.color[3] = 0.90f;
+		b.speedMin = 1.5f;
+		b.speedMax = 4.5f;
+		b.scaleMin = 0.25f;
+		b.scaleMax = 0.55f;
+		b.lifeTime = 0.45f;
+		b.gravity = 1.0f;
+		pendingBursts_.push_back(b);
+		totalEmittedCount_ += b.count;
+	}
 }

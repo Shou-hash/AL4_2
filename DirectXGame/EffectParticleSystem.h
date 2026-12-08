@@ -43,6 +43,11 @@ public:
 
 	void EmitWaterDropletTrail(const KamataEngine::Vector3& position, const KamataEngine::Vector3& bulletVelocity);
 
+	// ★ 追加: シールド破壊時のシアンブルー結晶バースト
+	void EmitShieldBreak(const KamataEngine::Vector3& pos);
+
+	// ★ 追加: 月から星へシールドを付与するときの光の軌跡バースト
+	void EmitShieldCast(const KamataEngine::Vector3& moonPos, const KamataEngine::Vector3& starPos);
 
 private:
 	struct BurstSpawn {

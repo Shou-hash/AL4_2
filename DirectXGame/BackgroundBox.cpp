@@ -575,9 +575,13 @@ void BackgroundBox::Update(const Vector3& playerPos, LightGroup* lightGroup) {
 		UpdatePart(*star, center);
 	}
 
-	// 月：ライトの位置と同じ場所（左・上・前）
+	// ★ 修正：Y座標を固定してプレイヤーが落ちても月が落ちないようにし、Z軸を奥へずらす
+	Vector3 moonBasePos = LightingManager::GetMoonPosition({playerPos.x, 0.0f, playerPos.z});
+	moonBasePos.y = 35.0f;  // ← 月の高さ（固定したいY座標に合わせて調整）
+	moonBasePos.z += 50.0f; // ← Z軸の奥への移動量（プラスで奥、カメラ向きによってはマイナスに調整）
+
 	moon_.offset = {0, 0, 0};
-	UpdatePart(moon_, LightingManager::GetMoonPosition(playerPos));
+	UpdatePart(moon_, moonBasePos);
 
 	++frame_;
 	if (lightGroup) {

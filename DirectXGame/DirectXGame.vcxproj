@@ -178,9 +178,12 @@
     <ClCompile Include="EnemyStateApproach.cpp" />
     <ClCompile Include="EnemyStateExplode.cpp" />
     <ClCompile Include="EnemyStateLeave.cpp" />
+    <ClCompile Include="GameResult.cpp" />
     <ClCompile Include="GameScene.cpp" />
     <ClCompile Include="LightingManager.cpp" />
     <ClCompile Include="main.cpp" />
+    <ClCompile Include="MoonBoss.cpp" />
+    <ClCompile Include="MoonShieldEffect.cpp" />
     <ClCompile Include="MyMath.cpp" />
     <ClCompile Include="ParticleSystem.cpp" />
     <ClCompile Include="Player.cpp" />
@@ -209,6 +212,16 @@
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">true</ExcludedFromBuild>
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Develop|x64'">true</ExcludedFromBuild>
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Release|x64'">true</ExcludedFromBuild>
+    </FxCompile>
+    <FxCompile Include="MoonShield.PS.hlsl">
+      <ShaderType Condition="'$(Configuration)|$(Platform)'=='Release|x64'">Pixel</ShaderType>
+      <ShaderType Condition="'$(Configuration)|$(Platform)'=='Develop|x64'">Pixel</ShaderType>
+      <ShaderType Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">Pixel</ShaderType>
+    </FxCompile>
+    <FxCompile Include="MoonShield.VS.hlsl">
+      <ShaderType Condition="'$(Configuration)|$(Platform)'=='Release|x64'">Vertex</ShaderType>
+      <ShaderType Condition="'$(Configuration)|$(Platform)'=='Develop|x64'">Vertex</ShaderType>
+      <ShaderType Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">Vertex</ShaderType>
     </FxCompile>
     <FxCompile Include="PlayerBullet.PS.hlsl">
       <ShaderType Condition="'$(Configuration)|$(Platform)'=='Release|x64'">Pixel</ShaderType>
@@ -272,6 +285,7 @@
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Develop|x64'">true</ExcludedFromBuild>
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Release|x64'">true</ExcludedFromBuild>
     </None>
+    <None Include="MoonShield.hlsli" />
     <None Include="PlayerBullet.hlsli">
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">true</ExcludedFromBuild>
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Develop|x64'">true</ExcludedFromBuild>
@@ -402,9 +416,12 @@
     <ClInclude Include="EnemyStateApproach.h" />
     <ClInclude Include="EnemyStateExplode.h" />
     <ClInclude Include="EnemyStateLeave.h" />
+    <ClInclude Include="GameResult.h" />
     <ClInclude Include="GameScene.h" />
     <ClInclude Include="LightingManager.h" />
     <ClInclude Include="Matrix4x4.h" />
+    <ClInclude Include="MoonBoss.h" />
+    <ClInclude Include="MoonShieldEffect.h" />
     <ClInclude Include="MyMath.h" />
     <ClInclude Include="ParticleSystem.h" />
     <ClInclude Include="Player.h" />

@@ -1,54 +1,52 @@
 #pragma once
 #include "BackgroundBox.h"
 #include "CameraController.h"
+#include "GameResult.h"
 #include "KamataEngine.h"
 #include "LightingManager.h"
 #include "ParticleSystem.h"
 #include "Player.h"
 #include "Skydome.h"
 #include "StageManager.h"
+#include <memory>
 
 /// <summary>
-/// エンドシーンクラス（ゲーム画面と同じ背景・ステージを表示し、プレイヤーと敵は静止）
+/// エンドシーンクラス（ゲーム画面と同じ背景・ステージを表示し、清算結果を表示）
 /// </summary>
 class EndScene {
 public:
 	~EndScene();
 
-	// 初期化（isClear = true なら GameClearBGM、false なら GameOverBGM を再生）
-	void Initialize(bool isClear = false);
-
-	// 更新
+	void Initialize(bool isClear = false, const GameResult& result = GameResult{});
 	void Update();
-
-	// 描画
 	void Draw();
 
-	// ★ シーン終了フラグの取得
 	bool IsFinished() const { return isFinished_; }
 
 private:
-	// ★ 追加: エンドシーン・リトライフォントのカメラ正面配置更新
 	void UpdateEndUi();
+
+	// ★ 事前確保済み WorldTransform 配列を使って数字を描画
+	void DrawNumber3D(
+	    int32_t value, KamataEngine::WorldTransform* transforms, int maxDigits, const KamataEngine::Vector3& rightEndPos, float scale, float spacing, const KamataEngine::Vector3& frameRight,
+	    const KamataEngine::Vector3& frameUp, const KamataEngine::Vector3& frameForward, KamataEngine::ObjectColor* color);
 
 private:
 	KamataEngine::Camera camera_;
 	KamataEngine::Input* input_ = nullptr;
 	KamataEngine::Audio* audio_ = nullptr;
 
-	// プレイヤー（静止表示用）
+	GameResult result_{};
+
 	Player* player_ = nullptr;
 	uint32_t playerTex_ = 0;
 	KamataEngine::Model* model_ = nullptr;
 
-	// 天球
 	Skydome* skydome_ = nullptr;
 	KamataEngine::Model* modelSkydome_ = nullptr;
 
-	// カメラコントローラ（2番目の視点固定）
 	CameraController* cameraController_ = nullptr;
 
-	// ライティング / ステージ / 背景 / GPUパーティクル
 	LightingManager* lighting_ = nullptr;
 	StageManager* stage_ = nullptr;
 	BackgroundBox* background_ = nullptr;
@@ -59,22 +57,35 @@ private:
 	KamataEngine::Model* modelMoon_ = nullptr;
 	KamataEngine::Model* modelParticle_ = nullptr;
 
-	// ★ 追加: エンドシーン・リトライフォント
+	KamataEngine::WorldTransform resultBoardTransform_;
+	KamataEngine::Model* modelEnemyIcon_ = nullptr;
+	KamataEngine::WorldTransform enemyIconTransforms_[4];
+	std::unique_ptr<KamataEngine::ObjectColor> enemyIconColors_[4];
+
+	KamataEngine::Model* modelDigits_[10] = {};
+	static constexpr int kMaxResultDigits = 8;
+	KamataEngine::WorldTransform killDigitTransforms_[4][kMaxResultDigits];
+	KamataEngine::WorldTransform totalDigitTransforms_[kMaxResultDigits];
+	KamataEngine::WorldTransform comboDigitTransforms_[kMaxResultDigits];
+	KamataEngine::WorldTransform timeDigitTransforms_[kMaxResultDigits];
+
+	std::unique_ptr<KamataEngine::ObjectColor> digitWhiteColor_;
+	std::unique_ptr<KamataEngine::ObjectColor> digitGoldColor_;
+	std::unique_ptr<KamataEngine::ObjectColor> digitCyanColor_;
+
 	KamataEngine::Model* modelFontEndScene_ = nullptr;
 	KamataEngine::Model* modelFontRetry_ = nullptr;
 	KamataEngine::WorldTransform fontEndSceneTransform_;
 	KamataEngine::WorldTransform fontRetryTransform_;
 	float uiDistance_ = 16.0f;
-	float endOffsetY_ = 2.6f;
-	float endScale_ = 1.5f;
-	float retryOffsetY_ = -2.8f;
-	float retryScale_ = 1.0f;
+	float endOffsetY_ = 4.6f;
+	float endScale_ = 1.35f;
+	float retryOffsetY_ = -4.6f;
+	float retryScale_ = 0.95f;
 	float blinkTimer_ = 0.0f;
 
-	// ★ 追加: エンドBGMハンドル
 	uint32_t endBgmHandle_ = UINT32_MAX;
 	uint32_t endBgmVoiceHandle_ = UINT32_MAX;
 
-	// シーン終了フラグ
 	bool isFinished_ = false;
 };
