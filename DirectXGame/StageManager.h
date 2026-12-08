@@ -8,7 +8,7 @@ class EffectParticleSystem;
 
 class StageManager {
 public:
-	static constexpr float kPlayerHalfHeight = 3.0f;
+	static constexpr float kPlayerHalfHeight = 1.5f;
 
 	void Initialize(const std::vector<KamataEngine::Model*>& models);
 	void SetEffectParticleSystem(EffectParticleSystem* effectParticles) { effectParticles_ = effectParticles; }
@@ -18,6 +18,8 @@ public:
 
 	// X座標・Y座標の両方を使ってステージの横幅・穴・起伏を判定する
 	bool TryGetGroundZ(float x, float y, float& outZ) const;
+
+	bool TryGetGroundY(float x, float z, float& outY) const;
 
 	KamataEngine::Vector3 GetRespawnPosition(float y) const;
 	KamataEngine::Vector3 RewindAndGetRespawnPosition(float y);

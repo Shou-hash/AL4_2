@@ -21,7 +21,9 @@ void EnemyStateApproach::Update() {
 	// 自機へ向かうXY平面上の方向
 	float dx = playerPos.x - transform.translation_.x;
 	float dy = playerPos.y - transform.translation_.y;
-	float dist = std::sqrt(dx * dx + dy * dy);
+	// 自爆型だけ前後(Z)も追う。他は従来どおり XY のみ
+	float dz = (enemy_->GetType() == EnemyType::Bomber) ? playerPos.z - transform.translation_.z : 0.0f;
+	float dist = std::sqrt(dx * dx + dy * dy + dz * dz);
 
 	if (dist < 0.001f) {
 		dist = 0.001f;
@@ -42,4 +44,5 @@ void EnemyStateApproach::Update() {
 	const float kSpeed = enemy_->GetApproachSpeed(); // 敵の種類ごとの速さ
 	transform.translation_.x += dx / dist * kSpeed;
 	transform.translation_.y += dy / dist * kSpeed;
+	transform.translation_.z += dz / dist * kSpeed;
 }

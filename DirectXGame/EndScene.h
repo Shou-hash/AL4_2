@@ -15,8 +15,8 @@ class EndScene {
 public:
 	~EndScene();
 
-	// 初期化
-	void Initialize();
+	// 初期化（isClear = true なら GameClearBGM、false なら GameOverBGM を再生）
+	void Initialize(bool isClear = false);
 
 	// 更新
 	void Update();
@@ -28,8 +28,13 @@ public:
 	bool IsFinished() const { return isFinished_; }
 
 private:
+	// ★ 追加: エンドシーン・リトライフォントのカメラ正面配置更新
+	void UpdateEndUi();
+
+private:
 	KamataEngine::Camera camera_;
 	KamataEngine::Input* input_ = nullptr;
+	KamataEngine::Audio* audio_ = nullptr;
 
 	// プレイヤー（静止表示用）
 	Player* player_ = nullptr;
@@ -53,6 +58,22 @@ private:
 	KamataEngine::Model* modelStar_ = nullptr;
 	KamataEngine::Model* modelMoon_ = nullptr;
 	KamataEngine::Model* modelParticle_ = nullptr;
+
+	// ★ 追加: エンドシーン・リトライフォント
+	KamataEngine::Model* modelFontEndScene_ = nullptr;
+	KamataEngine::Model* modelFontRetry_ = nullptr;
+	KamataEngine::WorldTransform fontEndSceneTransform_;
+	KamataEngine::WorldTransform fontRetryTransform_;
+	float uiDistance_ = 16.0f;
+	float endOffsetY_ = 2.6f;
+	float endScale_ = 1.5f;
+	float retryOffsetY_ = -2.8f;
+	float retryScale_ = 1.0f;
+	float blinkTimer_ = 0.0f;
+
+	// ★ 追加: エンドBGMハンドル
+	uint32_t endBgmHandle_ = UINT32_MAX;
+	uint32_t endBgmVoiceHandle_ = UINT32_MAX;
 
 	// シーン終了フラグ
 	bool isFinished_ = false;

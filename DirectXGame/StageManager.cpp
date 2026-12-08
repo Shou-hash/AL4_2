@@ -102,11 +102,11 @@ void StageManager::BuildProfile(ModelInfo& info) {
 	info.frontTop = std::isnan(sampleFront) ? info.maxZ : sampleFront;
 }
 
-void StageManager::TriggerLandingShake(float playerY) {
+void StageManager::TriggerLandingShake(float playerZ) {
 	constexpr float kLandingShakeAmp = 0.75f;
 
 	for (const auto& stage : stages_) {
-		if (playerY < stage->minY || playerY > stage->maxY) {
+		if (playerZ < stage->minY || playerZ > stage->maxY) {
 			continue;
 		}
 		stage->shakeAmp = kLandingShakeAmp;
@@ -116,34 +116,36 @@ void StageManager::TriggerLandingShake(float playerY) {
 			stage->arrived = true;
 			stage->backEffectTime = kBackEffectDuration;
 			stage->backEffectTimer = 0.0f;
-			EmitBackEffect(*stage, playerY, kBackEffectArrivalBursts, kBackEffectParticles);
+			EmitBackEffect(*stage, playerZ, kBackEffectArrivalBursts, kBackEffectParticles);
 		}
 		break;
 	}
 }
 
-void StageManager::EmitBackEffect(const Stage& stage, float centerY, int burstCount, int particlesPerBurst) {
+void StageManager::EmitBackEffect(const Stage& stage, float centerZ, int burstCount, int particlesPerBurst) {
 	if (!effectParticles_) {
 		return;
 	}
 	const ModelInfo& m = infos_[stage.modelIndex];
 
-	const float backZ = stage.baseZ - m.minZ * kStageScale + 0.4f;
+	// 新座標系: Yが上下（裏側は -Y 側）、Zが前後
+	const float backY = stage.baseZ + m.minZ * kStageScale - 0.4f;
 	const float halfWidth = (m.maxY - m.minY) * 0.5f * kStageScale * 0.9f;
 
 	for (int i = 0; i < burstCount; ++i) {
 		const float rx = static_cast<float>(rand()) / RAND_MAX * 2.0f - 1.0f;
-		const float ry = static_cast<float>(rand()) / RAND_MAX;
+		const float rz = static_cast<float>(rand()) / RAND_MAX;
 		const float x = rx * halfWidth;
-		float y = centerY - kBackEffectRangeBehind + ry * (kBackEffectRangeBehind + kBackEffectRangeAhead);
-		y = (std::min)((std::max)(y, stage.minY), stage.maxY);
-		effectParticles_->EmitStageBack({x, y, backZ}, particlesPerBurst, kBackEffectDirectionZ);
+		float z = centerZ - kBackEffectRangeBehind + rz * (kBackEffectRangeBehind + kBackEffectRangeAhead);
+		z = (std::min)((std::max)(z, stage.minY), stage.maxY);
+		effectParticles_->EmitStageBack({x, backY, z}, particlesPerBurst, kBackEffectDirectionZ);
 	}
 }
 
-void StageManager::Update(float playerY, float playerZ, float scrollSpeed) {
-	(void)playerZ;
+void StageManager::Update(float playerZ, float playerY, float scrollSpeed) {
+	(void)playerY;
 
+	// 新座標系: Zが前後方向（ステージが手前 -Z へ流れる）
 	if (scrollSpeed != 0.0f) {
 		cursor_ -= scrollSpeed;
 		for (const auto& stage : stages_) {
@@ -152,12 +154,12 @@ void StageManager::Update(float playerY, float playerZ, float scrollSpeed) {
 			}
 			stage->minY -= scrollSpeed;
 			stage->maxY -= scrollSpeed;
-			stage->worldTransform.translation_.y -= scrollSpeed;
+			stage->worldTransform.translation_.z -= scrollSpeed;
 		}
 	}
 
-	while (cursor_ < playerY + kSpawnAhead) {
-		if (stages_.size() > 1 && stages_.front()->maxY < playerY - kRemoveBehind) {
+	while (cursor_ < playerZ + kSpawnAhead) {
+		if (stages_.size() > 1 && stages_.front()->maxY < playerZ - kRemoveBehind) {
 			stages_.splice(stages_.end(), stages_, stages_.begin());
 			Place(*stages_.back());
 		} else {
@@ -176,7 +178,7 @@ void StageManager::Update(float playerY, float playerZ, float scrollSpeed) {
 		stage->backEffectTimer -= kEffectDt;
 		if (stage->backEffectTimer <= 0.0f) {
 			stage->backEffectTimer = kBackEffectInterval;
-			EmitBackEffect(*stage, playerY, kBackEffectBursts, kBackEffectParticles);
+			EmitBackEffect(*stage, playerZ, kBackEffectBursts, kBackEffectParticles);
 		}
 	}
 
@@ -188,17 +190,18 @@ void StageManager::Update(float playerY, float playerZ, float scrollSpeed) {
 			continue;
 		}
 
-		float offsetZ = 0.0f;
+		float offsetY = 0.0f;
 		if (stage->shakeAmp > 0.001f) {
 			stage->shakeTime += dt;
 			stage->shakeAmp *= std::pow(0.06f, dt);
-			offsetZ = std::sin(stage->shakeTime * kShakeFrequency) * stage->shakeAmp;
+			offsetY = -std::sin(stage->shakeTime * kShakeFrequency) * stage->shakeAmp;
 		} else if (stage->shakeAmp > 0.0f) {
 			stage->shakeAmp = 0.0f;
 		}
 
+		// 新座標系: baseZ に基準の高さ(Y)を保持し、Y軸に揺れを反映
 		WorldTransform& wt = stage->worldTransform;
-		wt.translation_.z = stage->baseZ + offsetZ;
+		wt.translation_.y = stage->baseZ + offsetY;
 		Matrix4x4 affineMatrix = MakeAffineMatrix(wt.scale_, wt.rotation_, wt.translation_);
 		wt.matWorld_ = affineMatrix;
 		wt.TransferMatrix();
@@ -210,15 +213,20 @@ void StageManager::Place(Stage& stage) {
 	const ModelInfo& m = infos_[stage.modelIndex];
 	const float s = kStageScale;
 
+	// minY / maxY はワールドZ軸（前後）の範囲
 	stage.minY = cursor_;
 	stage.maxY = cursor_ + (m.maxX - m.minX) * s;
 
 	WorldTransform& wt = stage.worldTransform;
 	wt.scale_ = {s, s, s};
-	wt.rotation_ = {0.0f, 3.14159265f, 1.5707963f};
-	wt.translation_ = {(m.minY + m.maxY) * 0.5f * s, stage.minY + m.maxX * s, kGroundZ + m.frontTop * s};
+	// ローカル +X → +Z(前)、ローカル +Y → -X(左)、ローカル +Z → +Y(上)
+	wt.rotation_ = {-1.5707963f, -1.5707963f, 0.0f};
 
-	stage.baseZ = wt.translation_.z;
+	// ★ 修正: ワールドZ = translation_.z + localX * s なので、
+	// localX = m.minX のときに worldZ = stage.minY になるよう配置する
+	wt.translation_ = {(m.minY + m.maxY) * 0.5f * s, -kGroundZ - m.frontTop * s, stage.minY - m.minX * s};
+
+	stage.baseZ = wt.translation_.y;
 	stage.shakeAmp = 0.0f;
 	stage.shakeTime = 0.0f;
 	stage.arrived = false;
@@ -240,14 +248,15 @@ void StageManager::Draw(const Camera& camera) {
 	Model::PostDraw();
 }
 
-bool StageManager::TryGetGroundZ(float x, float y, float& outZ) const {
+bool StageManager::TryGetGroundY(float x, float z, float& outY) const {
 	for (const auto& stage : stages_) {
-		if (y < stage->minY || y > stage->maxY) {
+		if (z < stage->minY || z > stage->maxY) {
 			continue;
 		}
 		const ModelInfo& m = infos_[stage->modelIndex];
 
-		float localX = m.maxX - (y - stage->minY) / kStageScale;
+		// ★ 修正: ワールドZからローカルXへの変換を順方向に統一
+		float localX = (z - stage->worldTransform.translation_.z) / kStageScale;
 		float localY = (stage->worldTransform.translation_.x - x) / kStageScale;
 
 		if (localX < m.minX || localX > m.maxX || localY < m.minY || localY > m.maxY) {
@@ -274,47 +283,56 @@ bool StageManager::TryGetGroundZ(float x, float y, float& outZ) const {
 		float z1 = z01 + (z11 - z01) * tx;
 		float localZ = z0 + (z1 - z0) * ty;
 
-		outZ = stage->worldTransform.translation_.z - localZ * kStageScale;
+		outY = stage->worldTransform.translation_.y + localZ * kStageScale;
 		return true;
 	}
 	return false;
 }
 
-Vector3 StageManager::GetRespawnPosition(float y) const {
-	assert(!stages_.empty());
-	const Stage* target = stages_.front().get();
-	for (const auto& stage : stages_) {
-		if (stage->minY <= y) {
-			target = stage.get();
-		}
+bool StageManager::TryGetGroundZ(float x, float y, float& outZ) const {
+	float groundY = 0.0f;
+	if (!TryGetGroundY(x, y, groundY)) {
+		return false;
 	}
-	float ry = target->minY + 3.0f;
-	float ground = kGroundZ;
-	TryGetGroundZ(0.0f, ry, ground);
-	return {0.0f, ry, ground - kPlayerHalfHeight};
+	outZ = -groundY;
+	return true;
 }
 
-Vector3 StageManager::RewindAndGetRespawnPosition(float y) {
+Vector3 StageManager::GetRespawnPosition(float z) const {
 	assert(!stages_.empty());
 	const Stage* target = stages_.front().get();
 	for (const auto& stage : stages_) {
-		if (stage->minY <= y) {
+		if (stage->minY <= z) {
 			target = stage.get();
 		}
 	}
-	const float shiftY = y - (target->minY + 3.0f);
-	cursor_ += shiftY;
+	float rz = target->minY + 3.0f;
+	float ground = -kGroundZ;
+	TryGetGroundY(0.0f, rz, ground);
+	return {0.0f, ground + kPlayerHalfHeight, rz};
+}
+
+Vector3 StageManager::RewindAndGetRespawnPosition(float z) {
+	assert(!stages_.empty());
+	const Stage* target = stages_.front().get();
+	for (const auto& stage : stages_) {
+		if (stage->minY <= z) {
+			target = stage.get();
+		}
+	}
+	const float shiftZ = z - (target->minY + 3.0f);
+	cursor_ += shiftZ;
 	for (const auto& stage : stages_) {
 		if (!stage) {
 			continue;
 		}
-		stage->minY += shiftY;
-		stage->maxY += shiftY;
-		stage->worldTransform.translation_.y += shiftY;
+		stage->minY += shiftZ;
+		stage->maxY += shiftZ;
+		stage->worldTransform.translation_.z += shiftZ;
 		stage->worldTransform.matWorld_ = MakeAffineMatrix(stage->worldTransform.scale_, stage->worldTransform.rotation_, stage->worldTransform.translation_);
 		stage->worldTransform.TransferMatrix();
 	}
-	float ground = kGroundZ;
-	TryGetGroundZ(0.0f, y, ground);
-	return {0.0f, y, ground - kPlayerHalfHeight};
+	float ground = -kGroundZ;
+	TryGetGroundY(0.0f, z, ground);
+	return {0.0f, ground + kPlayerHalfHeight, z};
 }

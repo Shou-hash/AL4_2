@@ -182,4 +182,8 @@ private:
 
 	// シーン終了フラグ
 	bool isFinished_ = false;
+
+	KamataEngine::Audio* audio_ = nullptr;
+	uint32_t gamePlayBgmHandle_ = UINT32_MAX;
+	uint32_t gamePlayBgmVoiceHandle_ = UINT32_MAX;
 };

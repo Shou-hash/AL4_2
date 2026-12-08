@@ -1,6 +1,7 @@
 #include "BackgroundBox.h"
 #include "LightingManager.h"
 #include "Matrix4x4.h"
+#include "WorldAxis.h"
 #include <algorithm>
 #include <cassert>
 #include <cmath>
@@ -132,11 +133,11 @@ Vector3 AddLocalZRotation(const Vector3& baseRot, float addAngle) {
 void BackgroundBox::ResetWallLightParams() {
 	const Vector3 defaultColor = {1.0f, 0.72f, 0.25f};
 	const Vector3 defaultPosOffset = {0.0f, 0.0f, 0.0f};
-	// 0: 奥の壁 (-Z向き)
+	// 0: 下の壁 (+Y向き。旧: 奥)
 	wallLightParams_[0] = {20.0f, 55.0f, 1.0f, 1.5f, defaultPosOffset, 3, defaultColor};
-	// 1: 上の壁 (-Y向き)
+	// 1: 前の壁 (-Z向き。旧: 上)
 	wallLightParams_[1] = {45.0f, 70.0f, 1.0f, 0.6f, defaultPosOffset, 2, defaultColor};
-	// 2: 下の壁 (+Y向き)
+	// 2: 後ろの壁 (+Z向き。旧: 下)
 	wallLightParams_[2] = {45.0f, 70.0f, 1.0f, 0.6f, defaultPosOffset, 2, defaultColor};
 	// 3: 左の壁 (+X向き)
 	wallLightParams_[3] = {20.0f, 55.0f, 1.0f, 1.5f, defaultPosOffset, 1, defaultColor};
@@ -283,10 +284,13 @@ void BackgroundBox::BuildStarLightsFromStars() {
 		const float baseThickness = isYWall ? (starModelFrontZ_ * starScale * 0.6f) : (starModelFrontZ_ * starScale);
 		const float pushDistance = baseThickness + wallParam.surfaceMargin;
 
+		// posOffset は新座標系で調整する値なので、旧座標系に直してから足す
+		const Vector3 posOffsetLegacy = WorldAxis::ToLegacy(wallParam.posOffset);
+
 		StarLightPart lp{};
 		lp.offset = {
-		    star->offset.x + forwardDir.x * pushDistance + wallParam.posOffset.x, star->offset.y + forwardDir.y * pushDistance + wallParam.posOffset.y,
-		    star->offset.z + forwardDir.z * pushDistance + wallParam.posOffset.z};
+		    star->offset.x + forwardDir.x * pushDistance + posOffsetLegacy.x, star->offset.y + forwardDir.y * pushDistance + posOffsetLegacy.y,
+		    star->offset.z + forwardDir.z * pushDistance + posOffsetLegacy.z};
 		lp.scale = starScale;
 		lp.plateIndex = pIdx;
 
@@ -545,18 +549,21 @@ Vector3 BackgroundBox::GetMoonCenterWorldPosition() const {
 }
 
 void BackgroundBox::UpdatePart(Part& part, const Vector3& base) {
+	// base は新座標系の位置。offset・rotation は旧座標系なので、新座標系へ変換して、ワールド行列を作る
+	const Vector3 offset = WorldAxis::FromLegacy(part.offset);
 	WorldTransform& wt = part.worldTransform;
 	wt.scale_ = part.scale;
 	wt.rotation_ = part.rotation;
-	wt.translation_ = {base.x + part.offset.x, base.y + part.offset.y, base.z + part.offset.z};
-	wt.matWorld_ = MakeAffineMatrix(wt.scale_, wt.rotation_, wt.translation_);
+	wt.translation_ = {base.x + offset.x, base.y + offset.y, base.z + offset.z};
+	wt.matWorld_ = WorldAxis::MakeAffineFromLegacy(wt.scale_, wt.rotation_, wt.translation_);
 	wt.TransferMatrix();
 }
 
 void BackgroundBox::Update(const Vector3& playerPos, LightGroup* lightGroup) {
+	// 箱の中心：左右(X)・前後(Z)は、プレイヤーの移動に遅れなく追従させる。上下(Y)は、固定（プレイヤーが落ちても、箱は落ちない）
 	firstUpdate_ = false;
-	centerY_ = playerPos.y;
-	const Vector3 center = {playerPos.x, centerY_, 0.0f};
+	centerZ_ = playerPos.z;
+	const Vector3 center = {playerPos.x, 0.0f, centerZ_};
 
 	for (auto& plate : plates_) {
 		UpdatePart(*plate, center);
@@ -568,7 +575,7 @@ void BackgroundBox::Update(const Vector3& playerPos, LightGroup* lightGroup) {
 		UpdatePart(*star, center);
 	}
 
-	// 月：ライトの位置と同じ場所（左・上・空）
+	// 月：ライトの位置と同じ場所（左・上・前）
 	moon_.offset = {0, 0, 0};
 	UpdatePart(moon_, LightingManager::GetMoonPosition(playerPos));
 
@@ -594,7 +601,9 @@ void BackgroundBox::UpdateStarLights(const Vector3& center, LightGroup* lightGro
 	for (size_t i = 0; i < starLights_.size(); ++i) {
 		const StarLightPart& lp = starLights_[i];
 		const int pIdx = std::clamp(lp.plateIndex, 0, 3);
-		const Vector3 worldPos = {center.x + lp.offset.x, center.y + lp.offset.y, center.z + lp.offset.z};
+		// lp.offset は旧座標系なので、新座標系へ変換して、箱の中心に足す
+		const Vector3 offsetNew = WorldAxis::FromLegacy(lp.offset);
+		const Vector3 worldPos = {center.x + offsetNew.x, center.y + offsetNew.y, center.z + offsetNew.z};
 
 		float score = lp.offset.x * lp.offset.x;
 		if (pIdx == 1 || pIdx == 2) {
@@ -701,7 +710,7 @@ void BackgroundBox::DrawImGui() {
 
 		ImGui::Separator();
 
-		static const char* kWallLabels[4] = {"0: Back Wall (-Z)", "1: Top Wall (-Y)", "2: Bottom Wall (+Y)", "3: Left Wall (+X)"};
+		static const char* kWallLabels[4] = {"0: Floor Wall (+Y)", "1: Front Wall (-Z)", "2: Rear Wall (+Z)", "3: Left Wall (+X)"};
 
 		bool needRebuildOffsets = false;
 		for (int p = 0; p < 4; ++p) {
@@ -715,7 +724,7 @@ void BackgroundBox::DrawImGui() {
 				if (ImGui::SliderFloat("Surface Margin (Offset)", &wp.surfaceMargin, -5.0f, 20.0f)) {
 					needRebuildOffsets = true;
 				}
-				if (ImGui::SliderFloat3("Position Offset (X, Y, Z)", &wp.posOffset.x, -50.0f, 50.0f)) {
+				if (ImGui::SliderFloat3("Position Offset (X: left-right, Y: up-down, Z: front-back)", &wp.posOffset.x, -50.0f, 50.0f)) {
 					needRebuildOffsets = true;
 				}
 				ImGui::ColorEdit3("Color", &wp.color.x);

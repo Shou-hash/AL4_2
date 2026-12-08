@@ -42,6 +42,14 @@ public:
 	bool IsDead() const { return hp_ <= 0; }
 	void TakeDamage(int amount = 1);
 
+	// ★ 外部（GameScene等）から「今フレーム被弾・落下したか」を取得してリセット
+	bool ConsumeDamagedTrigger() {
+		bool triggered = justDamaged_;
+		justDamaged_ = false;
+		return triggered;
+	}
+
+
 private:
 	void Attack();
 	void FireNormalBullet();
@@ -58,8 +66,14 @@ private:
 	const std::list<Enemy*>* enemies_ = nullptr;
 	EffectParticleSystem* effectParticles_ = nullptr;
 
-	float velocityZ_ = 0.0f;
+	// 座標軸: X = 左右・Y = 上下・Z = 前後（前へは、ステージが流れて進む）
+	float velocityY_ = 0.0f;     // 上下の速さ（+ で上へ）
+	float knockbackVelX_ = 0.0f; // ★ 追加: 爆風などで左右に飛び出す速さ
 	bool onGround_ = false;
+
+	// 見た目の向き（fish.glb をまっすぐ前(+Z)に向けて立たせる補正。上下軸=Y軸を90度回転）
+	KamataEngine::Vector3 modelRotation_{0.0f, 1.5707963f, 0.0f};
+	float lean_ = 0.0f; // 左右に動いたときの傾き（前後(Z)軸まわりのロール[rad]）
 
 	bool prevLeftMouse_ = false;
 	bool prevRightMouse_ = false;
@@ -76,4 +90,15 @@ private:
 
 	int hp_ = kMaxHp;
 	int32_t invincibleTimer_ = 0;
+
+	// ImGuiで直接調整できる当たり判定パラメータ
+	float footHalfWidth_ = 1.2f;    // 左右の判定幅
+	float footHalfDepth_ = 2.1f;    // 前後の判定幅
+	float playerHalfHeight_ = 0.8f; // 足元から中心までの高さ（地面との隙間）
+
+	KamataEngine::WorldTransform hitBoxTransform_; // 当たり判定の可視化用
+
+	bool justDamaged_ = false;
+
+	uint32_t attackSeHandle_ = 0u;
 };

@@ -41,13 +41,18 @@ public:
 	float GetModeDistanceScale(int index) const;
 	void SetModeDistanceScale(int index, float scale);
 
+	// ★ 追加: カメラ演出トリガー
+	void PlayDamageShake(float intensity = 0.8f, int durationFrames = 18);
+	void PlayDeathZoom(int durationFrames = 75);
+	bool IsDeathSequenceFinished() const { return isDeathZoom_ && deathTimer_ >= deathDuration_; }
+
 private:
 	KamataEngine::Camera camera_;
 	Player* target_ = nullptr;
 
 	CameraMode mode_ = CameraMode::TopDown;
 	// 自キャラからの相対座標と、自キャラを見据える回転角（モードごとに SetMode で決まる）
-	KamataEngine::Vector3 targetOffset_{0.0f, 0.0f, -30.0f};
+	KamataEngine::Vector3 targetOffset_{0.0f, 30.0f, 0.0f}; // 座標軸: X = 左右・Y = 上下・Z = 前後
 	KamataEngine::Vector3 targetRotation_{0.0f, 0.0f, 0.0f};
 	KamataEngine::Vector3 destination_{};
 	static inline const float kInterpolationRate = 0.1f;
@@ -56,4 +61,22 @@ private:
 	std::array<KamataEngine::Vector3, 3> modeOffsets_{};
 	std::array<KamataEngine::Vector3, 3> modeRotations_{};
 	std::array<float, 3> modeDistanceScales_{1.0f, 1.0f, 1.0f};
+
+	// ★ 追加: 被弾シェイク用パラメータ
+	int shakeTimer_ = 0;
+	int shakeDuration_ = 0;
+	float shakeIntensity_ = 0.0f;
+
+	// ★ 追加: 死亡時ズーム・傾き演出用パラメータ
+	bool isDeathZoom_ = false;
+	int deathTimer_ = 0;
+	int deathDuration_ = 75;
+	KamataEngine::Vector3 deathStartPos_{};
+	KamataEngine::Vector3 deathStartRot_{};
+
+	static inline bool sHasSavedSettings_ = false;
+	static inline CameraMode sSavedMode_ = CameraMode::ThirdPerson;
+	static inline std::array<KamataEngine::Vector3, 3> sSavedModeOffsets_{};
+	static inline std::array<KamataEngine::Vector3, 3> sSavedModeRotations_{};
+	static inline std::array<float, 3> sSavedModeDistanceScales_{1.0f, 1.0f, 1.0f};
 };

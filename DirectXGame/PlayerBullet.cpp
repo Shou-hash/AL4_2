@@ -24,7 +24,7 @@ void PlayerBullet::Initialize(Model* model, const Vector3& position, const Vecto
 	velocity_ = velocity;
 
 	// ★ 当たり判定の半径を設定
-	SetRadius(0.5f);
+	SetRadius(0.8f);
 }
 
 void PlayerBullet::Update() {

@@ -143,6 +143,8 @@
     <FxCompile Include="Resources\shaders\SkinningObjPS.hlsl">
       <Filter>シェーダー ファイル</Filter>
     </FxCompile>
+    <FxCompile Include="EnemyBulletOrb.PS.hlsl" />
+    <FxCompile Include="EnemyBulletOrb.VS.hlsl" />
   </ItemGroup>
   <ItemGroup>
     <None Include="Resources\shaders\Sprite.hlsli">
@@ -166,6 +168,7 @@
     <None Include="Resources\shaders\SkinningObj.hlsl">
       <Filter>シェーダー ファイル</Filter>
     </None>
+    <None Include="EnemyBulletOrb.hlsli" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="BaseEnemyState.h">
@@ -256,6 +259,9 @@
       <Filter>ヘッダー ファイル</Filter>
     </ClInclude>
     <ClInclude Include="cgltf.h">
+      <Filter>ヘッダー ファイル</Filter>
+    </ClInclude>
+    <ClInclude Include="WorldAxis.h">
       <Filter>ヘッダー ファイル</Filter>
     </ClInclude>
   </ItemGroup>

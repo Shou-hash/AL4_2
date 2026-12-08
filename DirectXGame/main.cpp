@@ -47,12 +47,14 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 		dxCommon->PostDraw();
 	}
 
+	// 開放処理（★ 必ず Finalize() より先にシーンを破棄する）
+	delete sceneManager;
+	sceneManager = nullptr;
+
 	// エンジンの終了処理
 	Finalize();
 
-	// 開放処理
-	delete sceneManager;
-	sceneManager = nullptr;
+	return 0;
 
 	return 0;
 }

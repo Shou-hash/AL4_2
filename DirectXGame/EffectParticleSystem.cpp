@@ -240,6 +240,7 @@ void EffectParticleSystem::Initialize(Model* model) {
 }
 
 void EffectParticleSystem::UpdateImGui(const Vector3& playerPos, const Vector3& cameraOffset) {
+#ifdef _DEBUG
 	ImGui::Begin("EffectParticleSystem");
 
 	// ★ チェックONでカメラオフセットをパーティクル発生座標にする
@@ -271,7 +272,7 @@ void EffectParticleSystem::UpdateImGui(const Vector3& playerPos, const Vector3& 
 	ImGui::Text("Camera Offset: (%.2f, %.2f, %.2f)", cameraOffset.x, cameraOffset.y, cameraOffset.z);
 	ImGui::Text("Particle Spawn Pos: (%.2f, %.2f, %.2f)", spawnPos.x, spawnPos.y, spawnPos.z);
 	ImGui::Text("Total Emitted: %u | Cursor: %u / %u", totalEmittedCount_, burstCursor_, kTotalParticles);
-	
+
 	ImGui::Separator();
 	ImGui::DragFloat3("Additional Offset", debugOffset_, 0.2f, -50.0f, 50.0f);
 	ImGui::SliderInt("Burst Count", &debugBurstCount_, 4, 128);
@@ -315,9 +316,13 @@ void EffectParticleSystem::UpdateImGui(const Vector3& playerPos, const Vector3& 
 	}
 
 	ImGui::End();
+#else
+	(void)playerPos;
+	(void)cameraOffset;
+#endif
 }
 
-void EffectParticleSystem::EmitStageBack(const Vector3& backPos, int count, float directionZ) {
+void EffectParticleSystem::EmitStageBack(const Vector3& backPos, int count, float directionY) {
 	if (pendingBursts_.size() >= 8) {
 		return;
 	}
@@ -327,8 +332,8 @@ void EffectParticleSystem::EmitStageBack(const Vector3& backPos, int count, floa
 	b.position[2] = backPos.z;
 	b.count = static_cast<uint32_t>(count > 0 ? count : debugBurstCount_);
 	b.direction[0] = 0.0f;
-	b.direction[1] = 0.0f;
-	b.direction[2] = directionZ;
+	b.direction[1] = directionY; // 上下(Y)の向き: +1 = 上・-1 = 下
+	b.direction[2] = 0.0f;
 	b.spread = 0.85f;
 	b.color[0] = 0.45f;
 	b.color[1] = 0.85f;
@@ -453,4 +458,59 @@ void EffectParticleSystem::Draw(const Camera& camera, const Vector3& center) {
 	// 次フレームのコンピュートのため UAV に戻す
 	CD3DX12_RESOURCE_BARRIER toWrite = CD3DX12_RESOURCE_BARRIER::Transition(buffer, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
 	cl->ResourceBarrier(1, &toWrite);
+}
+
+void EffectParticleSystem::EmitStarTrail(const Vector3& pos, const Vector3& bulletVel, const Vector3& colorRGB) {
+	if (pendingBursts_.size() >= 8) {
+		return;
+	}
+	BurstSpawn b{};
+	b.position[0] = pos.x;
+	b.position[1] = pos.y;
+	b.position[2] = pos.z;
+	b.count = 2; // 毎フレーム〜数フレームごとに2粒ずつ散らす
+	// 弾の進行方向と逆向きにふわっと残す
+	b.direction[0] = -bulletVel.x;
+	b.direction[1] = -bulletVel.y + 0.15f;
+	b.direction[2] = -bulletVel.z;
+	b.spread = 0.75f;
+	b.color[0] = colorRGB.x;
+	b.color[1] = colorRGB.y;
+	b.color[2] = colorRGB.z;
+	b.color[3] = 0.90f;
+	b.speedMin = 0.6f;
+	b.speedMax = 2.2f;
+	b.scaleMin = 0.22f;
+	b.scaleMax = 0.45f;
+	b.lifeTime = 0.45f;
+	b.gravity = 1.0f; // ★ 1.0f で星形シェーダ(kind == 8)を使用
+	pendingBursts_.push_back(b);
+	totalEmittedCount_ += b.count;
+}
+
+void EffectParticleSystem::EmitColoredStarBurst(const Vector3& hitPos, const Vector3& colorRGB, int count) {
+	if (pendingBursts_.size() >= 8) {
+		return;
+	}
+	BurstSpawn b{};
+	b.position[0] = hitPos.x;
+	b.position[1] = hitPos.y;
+	b.position[2] = hitPos.z;
+	b.count = static_cast<uint32_t>(count);
+	b.direction[0] = 0.0f;
+	b.direction[1] = 0.35f;
+	b.direction[2] = 0.0f;
+	b.spread = 1.0f; // 全方位に弾ける
+	b.color[0] = colorRGB.x;
+	b.color[1] = colorRGB.y;
+	b.color[2] = colorRGB.z;
+	b.color[3] = 0.95f;
+	b.speedMin = 3.5f;
+	b.speedMax = 10.5f;
+	b.scaleMin = 0.30f;
+	b.scaleMax = 0.68f;
+	b.lifeTime = 0.55f;
+	b.gravity = 1.0f; // ★ 1.0f で星形シェーダ(kind == 8)を使用
+	pendingBursts_.push_back(b);
+	totalEmittedCount_ += b.count;
 }

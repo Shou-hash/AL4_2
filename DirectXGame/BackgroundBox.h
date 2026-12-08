@@ -6,9 +6,14 @@
 #include <vector>
 
 /// <summary>
-/// 背景。PictureFrame の板4枚（奥・上・下・左）で箱状の空間を組み、
+/// 背景。PictureFrame の板4枚（下・前・後ろ・左）で箱状の空間を組み、
 /// 内側に星(star2)と銀河(galaxy1〜3)を各板と同じ向きに配置し、左側に月(moon)を置く。
-/// 手前(-Z)と右(+X)は、カメラがあるので開けてある。箱はプレイヤーに追従する。
+/// 上(+Y)と右(+X)は、カメラがあるので開けてある。箱はプレイヤーに追従する。
+///
+/// 座標軸: X = 左右・Y = 上下・Z = 前後（WorldAxis.h）。
+/// 箱の中の配置データ(板の向き・星と銀河の位置・正面方向)は、旧座標系(Z が上下)で組み立ててあり、
+/// ワールドへ置く・ライトへ渡すときだけ、WorldAxis で、新座標系へ変換する(見た目は、変わらない)。
+/// 板の番号: 0 = 下の板(+Y向き。旧: 奥)・1 = 前の板(-Z向き。旧: 上)・2 = 後ろの板(+Z向き。旧: 下)・3 = 左の板(+X向き)
 /// </summary>
 class BackgroundBox {
 public:
@@ -27,16 +32,16 @@ private:
 	struct Part {
 		KamataEngine::WorldTransform worldTransform;
 		KamataEngine::Vector3 scale{1, 1, 1};
-		KamataEngine::Vector3 rotation{0, 0, 0};
-		KamataEngine::Vector3 offset{0, 0, 0};  // 箱の中心からの位置
-		KamataEngine::Vector3 forward{0, 0, 1}; // モデルが向いている正面方向ベクトル
-		int plateIndex = 0;                     // 属している壁の番号（0:奥(-Z), 1:上(-Y), 2:下(+Y), 3:左(+X)）
-		int modelIndex = 0;                     // 銀河モデル番号（0:galaxy1, 1:galaxy2, 2:galaxy3）
+		KamataEngine::Vector3 rotation{0, 0, 0}; // 回転角（旧座標系。描くときに、新座標系の向きへ直す）
+		KamataEngine::Vector3 offset{0, 0, 0};   // 箱の中心からの位置（旧座標系）
+		KamataEngine::Vector3 forward{0, 0, 1};  // モデルが向いている正面方向ベクトル（旧座標系）
+		int plateIndex = 0;                      // 属している壁の番号（0:下(+Y向き), 1:前(-Z向き), 2:後ろ(+Z向き), 3:左(+X向き)）
+		int modelIndex = 0;                      // 銀河モデル番号（0:galaxy1, 1:galaxy2, 2:galaxy3）
 	};
 
 	// データ駆動用の星1個分の配置定義（必ず壁の内側に収まる正規化パラメータ）
 	struct StarSpawnData {
-		int plateIndex = 0; // 0:奥(-Z向き), 1:上(-Y向き), 2:下(+Y向き), 3:左(+X向き)
+		int plateIndex = 0; // 0:下(+Y向き), 1:前(-Z向き), 2:後ろ(+Z向き), 3:左(+X向き)
 		float u = 0.0f;     // 壁面内の横位置（-0.90 〜 0.90 にクランプして壁外はみ出しを防止）
 		float v = 0.0f;     // 壁面内の縦位置（-0.90 〜 0.90 にクランプして壁外はみ出しを防止）
 		float depth = 1.5f; // 壁の内側への浮かし距離（壁貫通を防止）
@@ -45,7 +50,7 @@ private:
 
 	// 星ポイントライト1個分のオフセット・パラメータ（各星の座標・回転・スケールから自動算出）
 	struct StarLightPart {
-		KamataEngine::Vector3 offset{0, 0, 0}; // 箱の中心からの位置（星の正面方向へ押し出した座標）
+		KamataEngine::Vector3 offset{0, 0, 0}; // 箱の中心からの位置（星の正面方向へ押し出した座標。旧座標系）
 		float scale = 1.2f;                    // 星のスケールに応じた照射半径・強度の倍率
 		int plateIndex = 0;                    // 属する壁の番号
 	};
@@ -56,7 +61,7 @@ private:
 		float radius = 34.0f;                              // 基準照射半径
 		float decay = 1.0f;                                // 減衰率
 		float surfaceMargin = 1.5f;                        // 星の正面表面から内向き法線方向へ押し出す距離
-		KamataEngine::Vector3 posOffset{0.0f, 0.0f, 0.0f}; // ポイントライト座標の追加移動オフセット(X, Y, Z)
+		KamataEngine::Vector3 posOffset{0.0f, 0.0f, 0.0f}; // ポイントライト座標の追加移動オフセット(X = 左右, Y = 上下, Z = 前後。新座標系)
 		int quota = 2;                                     // この壁に割り当てるライト枠数（全壁合計8枠まで優先使用）
 		KamataEngine::Vector3 color{1.0f, 0.72f, 0.25f};   // ライトカラー(RGB)
 	};
@@ -100,7 +105,7 @@ private:
 	std::vector<StarLightPart> starLights_;
 	Part moon_;
 
-	float centerY_ = 0.0f;
+	float centerZ_ = 0.0f;         // 箱の中心の前後(Z)の位置（プレイヤーに追従）
 	float starModelRadius_ = 1.0f; // 星モデルのローカル半径（全方向最大）
 	float starModelFrontZ_ = 1.0f; // 星モデルのローカル正面(+Z)側の厚み
 	bool firstUpdate_ = true;

@@ -28,8 +28,13 @@ public:
 	bool IsFinished() const { return isFinished_; }
 
 private:
+	// ★ 追加: タイトルロゴ・SPACEフォントのカメラ正面配置更新
+	void UpdateTitleUi();
+
+private:
 	KamataEngine::Camera camera_;
 	KamataEngine::Input* input_ = nullptr;
+	KamataEngine::Audio* audio_ = nullptr;
 
 	// プレイヤー（静止表示用）
 	Player* player_ = nullptr;
@@ -53,6 +58,22 @@ private:
 	KamataEngine::Model* modelStar_ = nullptr;
 	KamataEngine::Model* modelMoon_ = nullptr;
 	KamataEngine::Model* modelParticle_ = nullptr;
+
+	// ★ 追加: タイトルフォント・SPACEフォント
+	KamataEngine::Model* modelTitleFont_ = nullptr;
+	KamataEngine::Model* modelFontSpace_ = nullptr;
+	KamataEngine::WorldTransform titleFontTransform_;
+	KamataEngine::WorldTransform fontSpaceTransform_;
+	float uiDistance_ = 16.0f;
+	float titleOffsetY_ = 2.6f;
+	float titleScale_ = 1.6f;
+	float spaceOffsetY_ = -2.8f;
+	float spaceScale_ = 1.0f;
+	float blinkTimer_ = 0.0f;
+
+	// ★ 追加: タイトルBGMハンドル
+	uint32_t titleBgmHandle_ = UINT32_MAX;
+	uint32_t titleBgmVoiceHandle_ = UINT32_MAX;
 
 	// シーン終了フラグ
 	bool isFinished_ = false;

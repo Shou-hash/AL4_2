@@ -5,7 +5,7 @@ struct VertexShaderOutput
     float4 position : SV_POSITION;
     float2 texcoord : TEXCOORD0;
     float4 color : COLOR0;
-    nointerpolation uint kind : TEXCOORD1; // 7: ステージ裏面・弾命中バースト
+    nointerpolation uint kind : TEXCOORD1; // 7: 丸粒バースト, 8: 星形トレイル＆星バースト
     float seed : TEXCOORD2;
 };
 

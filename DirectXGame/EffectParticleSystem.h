@@ -20,8 +20,8 @@ public:
 	void UpdateImGui(const KamataEngine::Vector3& playerPos, const KamataEngine::Vector3& cameraOffset);
 
 	// ステージ到着時の裏面パーティクルを発生させる
-	// count: 粒の数(-1 なら、ImGui の Burst Count)・directionZ: 飛ぶ向きの Z(+1 = 地面側・-1 = 空側。カメラは空側にある)
-	void EmitStageBack(const KamataEngine::Vector3& backPos, int count = -1, float directionZ = 1.0f);
+	// count: 粒の数(-1 なら、ImGui の Burst Count)・directionY: 飛ぶ向きの Y(+1 = 上・-1 = 下)
+	void EmitStageBack(const KamataEngine::Vector3& backPos, int count = -1, float directionY = -1.0f);
 
 	// プレイヤー弾の命中時パーティクルを発生させる(count: -1 なら、ImGui の Burst Count)
 	void EmitBulletHit(const KamataEngine::Vector3& hitPos, int count = -1);
@@ -34,6 +34,12 @@ public:
 	bool IsUseCameraOffsetPos() const { return useCameraOffsetPos_; }
 	// ★ 追加: 現在の確認用パーティクル発生座標を取得
 	KamataEngine::Vector3 GetDebugSpawnPos() const { return lastSpawnPos_; }
+
+	// ★ 追加: 敵弾の星トレイル（進行方向の逆へ小さく散る星）
+	void EmitStarTrail(const KamataEngine::Vector3& pos, const KamataEngine::Vector3& bulletVel, const KamataEngine::Vector3& colorRGB);
+
+	// ★ 追加: 敵弾がプレイヤーに命中したときの同系色星バースト
+	void EmitColoredStarBurst(const KamataEngine::Vector3& hitPos, const KamataEngine::Vector3& colorRGB, int count = 26);
 
 private:
 	struct BurstSpawn {

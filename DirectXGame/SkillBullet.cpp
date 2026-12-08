@@ -22,7 +22,7 @@ Vector3 V3Scale(const Vector3& a, float s) { return {a.x * s, a.y * s, a.z * s};
 float V3Len(const Vector3& a) { return std::sqrt(a.x * a.x + a.y * a.y + a.z * a.z); }
 Vector3 V3Norm(const Vector3& a) {
 	float len = V3Len(a);
-	return len > 0.0f ? Vector3{a.x / len, a.y / len, a.z / len} : Vector3{0.0f, 1.0f, 0.0f};
+	return len > 0.0f ? Vector3{a.x / len, a.y / len, a.z / len} : Vector3{0.0f, 0.0f, 1.0f}; // 長さ 0 のときは、前(+Z)
 }
 Vector3 V3Cross(const Vector3& a, const Vector3& b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
 
@@ -54,8 +54,9 @@ void SkillBullet::Initialize(Model* model, const Vector3& position, const std::l
 	target_ = target;
 
 	// 標的方向から、左右どちらかへ kLaunchAngle だけ振った向きに発射する（弧の始まり）
-	Vector3 toTarget = target ? V3Norm(V3Sub(target->GetWorldPosition(), position)) : Vector3{0.0f, 1.0f, 0.0f};
-	Vector3 side = V3Cross(toTarget, Vector3{0.0f, 0.0f, 1.0f});
+	Vector3 toTarget = target ? V3Norm(V3Sub(target->GetWorldPosition(), position)) : Vector3{0.0f, 0.0f, 1.0f};
+	// 地面と平行に膨らむように、上(+Y)との外積で、横向きを求める
+	Vector3 side = V3Cross(toTarget, Vector3{0.0f, 1.0f, 0.0f});
 	if (V3Len(side) < 0.001f) {
 		side = V3Cross(toTarget, Vector3{1.0f, 0.0f, 0.0f}); // 標的がほぼ真上/真下のとき
 	}

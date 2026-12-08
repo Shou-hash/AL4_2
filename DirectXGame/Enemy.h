@@ -73,6 +73,11 @@ public:
 
 	KamataEngine::WorldTransform& GetWorldTransform() { return worldTransform_; }
 
+	void OnHitByPlayerBullet() { isDead_ = true; }
+
+	bool IsFusing() const { return isFusing_; }
+	void StartFuse() { isFusing_ = true; }
+
 private:
 	KamataEngine::WorldTransform worldTransform_;
 	KamataEngine::Model* model_ = nullptr;
@@ -95,4 +100,8 @@ private:
 
 	std::list<EnemyBullet*> bullets_;
 	std::list<TimedCall*> timedCalls_;
+
+	bool isFusing_ = false;
+
+	uint32_t enemyAttackSeHandle_ = 0u;
 };

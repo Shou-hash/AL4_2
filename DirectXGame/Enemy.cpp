@@ -3,6 +3,7 @@
 #include "CollisionConfig.h" // ★ 衝突設定のインクルードを追加
 #include "EffectParticleSystem.h"
 #include "EnemyStateApproach.h"
+#include "EnemyStateExplode.h" // ★ ファイル先頭の include に追加
 #include "Player.h"
 #include <cassert>
 #include <cmath>
@@ -66,14 +67,20 @@ void Enemy::Initialize(Model* model, Model* bulletModel, Player* player, const V
 	objectColor_->SetColor(baseColor_);
 	worldTransform_.scale_ = {baseScale_, baseScale_, baseScale_};
 
-	// ★ 当たり判定の半径を設定（star1.obj の外径約 2.1 に合わせる）
-	SetRadius(2.0f * baseScale_);
+	// ★ 当たり判定の半径を設定（自爆型は密着するまで当たらないよう小さめにする）
+	if (type_ == EnemyType::Bomber) {
+		SetRadius(1.4f);
+	} else {
+		SetRadius(2.0f * baseScale_);
+	}
 
-	// ★ 衝突属性とマスクを設定（自分は敵、相手は自分以外）
+	// ★ 衝突属性とマスクを設定（プレイヤー弾が当たるように他と同じマスクにする）
 	SetCollisionAttribute(kCollisionAttributeEnemy);
 	SetCollisionMask(~kCollisionAttributeEnemy);
-
+	
 	InitializeApproachPhase();
+
+	enemyAttackSeHandle_ = Audio::GetInstance()->LoadWave("Sound/EnemyAttack.mp3");
 }
 
 void Enemy::SetFuseFlash(float flashT) {
@@ -145,6 +152,8 @@ void Enemy::Fire() {
 	// ★ ここで弾に Player を渡す
 	newBullet->SetPlayer(player_);
 
+	newBullet->SetEffectParticleSystem(effectParticles_);
+
 	// ★ 敵の種類に応じた効果を弾に持たせる
 	if (type_ == EnemyType::SlowShooter) {
 		newBullet->SetEffect(StatusEffect::Slow);
@@ -157,6 +166,8 @@ void Enemy::Fire() {
 	newBullet->SetCollisionMask(~kCollisionAttributeEnemy);
 
 	bullets_.push_back(newBullet);
+
+	Audio::GetInstance()->PlayWave(enemyAttackSeHandle_, false, 0.5f);
 }
 
 // 時限発動イベントのクリア
@@ -200,23 +211,44 @@ void Enemy::Update() {
 	{
 		const float kDespawnDistance = 50.0f;
 		Vector3 pp = player_->GetWorldPosition();
+		// 地面と平行な面(X: 左右・Z: 前後)での距離
 		float dx = worldTransform_.translation_.x - pp.x;
-		float dy = worldTransform_.translation_.y - pp.y;
-		if (dx * dx + dy * dy > kDespawnDistance * kDespawnDistance) {
+		float dz = worldTransform_.translation_.z - pp.z;
+		if (dx * dx + dz * dz > kDespawnDistance * kDespawnDistance) {
 			isDead_ = true;
 		}
 	}
 
-	// Z軸回転の更新
-	worldTransform_.rotation_.z += rotSpeedZ_;
-	const float c = std::cos(worldTransform_.rotation_.z);
-	const float s = std::sin(worldTransform_.rotation_.z);
+	// 回転の更新（上下(Y)軸まわりに回る。旧: Z 軸まわり = 上下の軸）
+	worldTransform_.rotation_.y += rotSpeedZ_;
+	const float c = std::cos(worldTransform_.rotation_.y);
+	const float s = std::sin(worldTransform_.rotation_.y);
 	const Vector3& sc = worldTransform_.scale_;
 
-	// 行列更新（Scale * RotZ * Trans）
+	// 行列更新（Scale * RotY * Trans）。旧 RotZ と同じ回り方になるよう、符号を合わせてある
 	worldTransform_.matWorld_ = {
-	    sc.x * c, sc.x * s, 0.0f, 0.0f, sc.y * -s, sc.y * c, 0.0f, 0.0f, 0.0f, 0.0f, sc.z, 0.0f, worldTransform_.translation_.x, worldTransform_.translation_.y, worldTransform_.translation_.z, 1.0f};
+	    sc.x * c,
+	    0.0f,
+	    sc.x * s,
+	    0.0f, //
+	    0.0f,
+	    sc.y,
+	    0.0f,
+	    0.0f, //
+	    sc.z * -s,
+	    0.0f,
+	    sc.z * c,
+	    0.0f, //
+	    worldTransform_.translation_.x,
+	    worldTransform_.translation_.y,
+	    worldTransform_.translation_.z,
+	    1.0f};
 	worldTransform_.TransferMatrix();
+
+	// 導火線中に膨らんだ分、当たり判定半径も合わせる
+	if (type_ == EnemyType::Bomber) {
+		SetRadius(2.0f * worldTransform_.scale_.x);
+	}
 
 	// 弾の更新
 	for (EnemyBullet* bullet : bullets_) {
@@ -225,12 +257,7 @@ void Enemy::Update() {
 }
 
 void Enemy::OnCollision() {
-	// 自爆型は、撃たれても自機に触れても爆発する。それ以外は撃破
-	if (type_ == EnemyType::Bomber) {
-		Explode();
-	} else {
-		isDead_ = true;
-	}
+	isDead_ = true; 
 }
 
 float Enemy::GetApproachSpeed() const {
@@ -246,56 +273,52 @@ float Enemy::GetApproachSpeed() const {
 }
 
 float Enemy::GetLeaveDistance() const {
-	// 自爆型は、この距離まで近づいたら導火線に火が付く
-	return type_ == EnemyType::Bomber ? 6.0f : 10.0f;
+	// プレイヤーと接触判定が起きる手前（距離 5.0f）で止まって導火線に入る
+	return type_ == EnemyType::Bomber ? 5.0f : 5.0f;
 }
 
 void Enemy::Explode() {
 	if (exploded_) {
-		return; // 同じフレームに何度も衝突しても、1回だけ爆発する
+		return;
 	}
 	exploded_ = true;
 	isDead_ = true;
 
-	const float kBlastRadius = 9.0f; // 爆風の届く距離
-	const float kKnockback = 6.0f;   // 吹き飛ばす距離
+	// ★ 停止距離(5.0f)で止まって爆発しても確実にプレイヤーへ届く爆風範囲にする
+	const float kBlastRadius = 9.5f;
+	const float kKnockback = 12.0f;
 
 	const Vector3 ep = worldTransform_.translation_;
 
-	// 爆風：範囲内の自機を、爆心の反対側へ吹き飛ばして、スローにする
 	if (player_) {
 		const Vector3 pp = player_->GetWorldPosition();
 		Vector3 diff = {pp.x - ep.x, pp.y - ep.y, pp.z - ep.z};
 		float dist = std::sqrt(diff.x * diff.x + diff.y * diff.y + diff.z * diff.z);
 		if (dist <= kBlastRadius) {
-			// 吹き飛ばす向きはXY平面（足場の上で動く平面）。真上にいる場合は後ろへ
-			float len = std::sqrt(diff.x * diff.x + diff.y * diff.y);
-			Vector3 dir = len > 0.001f ? Vector3{diff.x / len, diff.y / len, 0.0f} : Vector3{0.0f, -1.0f, 0.0f};
-			player_->TakeDamage(1); // ★ 追加：爆風でもHPを1減らす
-			player_->Knockback({dir.x * kKnockback, dir.y * kKnockback, 0.0f});
+			float len = std::sqrt(diff.x * diff.x + diff.z * diff.z);
+			Vector3 dir = len > 0.001f ? Vector3{diff.x / len, 0.0f, diff.z / len} : Vector3{1.0f, 0.0f, 0.0f};
+			player_->TakeDamage(1);
+			player_->Knockback({dir.x * kKnockback, 0.0f, dir.z * kKnockback});
 			player_->ApplyStatus(StatusEffect::Slow, 120);
 		}
 	}
 
-	// 爆発パーティクル（命中エフェクトを少しずらして重ね、大きな爆発に見せる）
 	if (effectParticles_) {
 		effectParticles_->EmitBulletHit(ep);
-		effectParticles_->EmitBulletHit({ep.x + 1.5f, ep.y, ep.z});
-		effectParticles_->EmitBulletHit({ep.x - 1.5f, ep.y, ep.z});
-		effectParticles_->EmitBulletHit({ep.x, ep.y + 1.5f, ep.z});
-		effectParticles_->EmitBulletHit({ep.x, ep.y - 1.5f, ep.z});
 	}
+
+	Audio::GetInstance()->PlayWave(enemyAttackSeHandle_, false, 0.5f);
 }
 
 void Enemy::Draw(const Camera& camera) {
 	Model::PreDraw();
-	// テクスチャは star1.mtl の star1.png をそのまま使い、objectColor_ で種類ごとの色・明度を適用
 	model_->Draw(worldTransform_, camera, objectColor_.get());
+	Model::PostDraw();
 
+	// ★ 半透明オーブ＋風の気流シェーダは独自PSOのため Model::PostDraw() の後に描画
 	for (EnemyBullet* bullet : bullets_) {
 		bullet->Draw(camera);
 	}
-	Model::PostDraw();
 }
 
 void Enemy::ChangeState(BaseEnemyState* newState) {

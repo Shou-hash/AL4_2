@@ -7,9 +7,10 @@
 #include <cmath>
 #include <cstdlib>
 #include <ctime>
+#ifdef _DEBUG
 #include <imgui.h>
+#endif
 #include <string>
-
 using namespace KamataEngine;
 
 namespace {
@@ -49,8 +50,15 @@ Matrix4x4 MakeBillboardWorldMatrix(const Vector3& frameRight, const Vector3& fra
 } // namespace
 
 GameScene::~GameScene() {
-	delete model_;
+	// ★ 最初にBGMを安全に停止する
+	if (audio_ && gamePlayBgmVoiceHandle_ != UINT32_MAX) {
+		audio_->StopWave(gamePlayBgmVoiceHandle_);
+		gamePlayBgmVoiceHandle_ = UINT32_MAX;
+	}
+
+	// ★ player_ を先に解放してから model_ を解放する
 	delete player_;
+	delete model_;
 	delete debugCamera_;
 
 	for (Enemy* enemy : enemies_) {
@@ -86,6 +94,9 @@ GameScene::~GameScene() {
 	delete settingsBarModel_;
 	delete modelStar_;
 	delete modelMoon_;
+
+	EnemyBullet::StaticFinalize();
+
 	for (Model* model : modelGalaxy_) {
 		delete model;
 	}
@@ -95,10 +106,10 @@ void GameScene::Initialize() {
 	input_ = Input::GetInstance();
 	camera_.Initialize();
 
-	// 最初の通常の視角を上から見下ろす角度（X軸90度回転 = 1.57079f）に設定
-	camera_.rotation_ = {0.0f, 0.0f, 0.0f};
-	// 上から見下ろしたときに見えやすいよう初期位置の高さ(Y)と奥行き(Z)を少し調整
-	camera_.translation_ = {0.0f, 0.0f, -30.0f};
+	// 最初の通常の視角を上から見下ろす角度（X軸90度回転 = 1.57079f。+Z が画面の上）に設定
+	camera_.rotation_ = {1.5707963f, 0.0f, 0.0f};
+	// 上から見下ろしたときに見えやすいよう初期位置の高さ(Y)を調整
+	camera_.translation_ = {0.0f, 30.0f, 0.0f};
 
 	debugCamera_ = new KamataEngine::DebugCamera(WinApp::kWindowWidth, WinApp::kWindowHeight);
 
@@ -132,7 +143,6 @@ void GameScene::Initialize() {
 	cameraController_ = new CameraController();
 	cameraController_->Initialize();
 	cameraController_->SetTarget(player_);
-	cameraController_->SetMode(CameraMode::ThirdPerson);
 	cameraController_->Reset();
 
 	// ライティング（夜）。天球以外の全モデルに適用
@@ -159,7 +169,7 @@ void GameScene::Initialize() {
 		}
 	}
 
-	// ステージ（galaxy1〜3）。隙間を空けて並べ、ステージだけがY軸移動する
+	// ステージ（galaxy1〜3）。隙間を空けて並べ、ステージだけがZ軸（前後）へ移動する
 	for (int i = 0; i < 3; ++i) {
 		modelGalaxy_[i] = Model::CreateFromOBJ("galaxy" + std::to_string(i + 1));
 		lighting_->ApplyToStage(modelGalaxy_[i]);
@@ -254,6 +264,14 @@ void GameScene::Initialize() {
 	isSettingsOpen_ = false;
 	settingsEaseT_ = 0.0f;
 	settingsPage_ = 0;
+
+	audio_ = Audio::GetInstance();
+	if (audio_) {
+		gamePlayBgmHandle_ = audio_->LoadWave("Sound/GamePlayBGM.mp3");
+		if (gamePlayBgmHandle_ != UINT32_MAX) {
+			gamePlayBgmVoiceHandle_ = audio_->PlayWave(gamePlayBgmHandle_, true, 0.45f);
+		}
+	}
 }
 
 void GameScene::UpdateFontTabHud() {
@@ -414,6 +432,7 @@ void GameScene::UpdateSettingsSignboard() {
 }
 
 void GameScene::DrawSettingsWindow() {
+#ifdef _DEBUG
 	// 画面左上に常に押せる設定ボタンを表示
 	ImGui::SetNextWindowPos(ImVec2(12.0f, 12.0f), ImGuiCond_Always);
 	ImGui::SetNextWindowBgAlpha(0.75f);
@@ -492,9 +511,11 @@ void GameScene::DrawSettingsWindow() {
 		}
 	}
 	ImGui::End();
+#endif
 }
 
 void GameScene::DrawAnimatedModelImGui() {
+#ifdef _DEBUG
 	if (!isAnimModelReady_ || !animModel_) {
 		return;
 	}
@@ -520,6 +541,7 @@ void GameScene::DrawAnimatedModelImGui() {
 		}
 	}
 	ImGui::End();
+#endif
 }
 
 void GameScene::Update() {
@@ -629,8 +651,8 @@ void GameScene::Update() {
 	int32_t wheel = input_->GetWheel();
 	if (wheel != 0) {
 		// ホイールの回転方向に応じて距離を増減（感度は 0.01f で調整）
-		camera_.translation_.z += wheel * 0.01f;
-		camera_.translation_.y -= wheel * 0.01f; // 見下ろし視点時に近づくよう調整
+		camera_.translation_.y -= wheel * 0.01f; // 見下ろし視点時に近づくよう調整（高さ）
+		camera_.translation_.z -= wheel * 0.01f; // 後ろ(-Z)側から近づく
 	}
 
 	if (isDebugCameraActive_) {
@@ -649,8 +671,8 @@ void GameScene::Update() {
 			debugCamera_->Update();
 
 			// Cキーを押した後のカメラの回転角を真上からの見下ろしに強制リセット
-			camera_.rotation_ = {0.0f, 0.0f, 0.0f};
-			camera_.translation_ = {0.0f, 0.0f, -30.0f};
+			camera_.rotation_ = {1.5707963f, 0.0f, 0.0f};
+			camera_.translation_ = {0.0f, 30.0f, 0.0f};
 			camera_.UpdateMatrix();
 		} else {
 			// Cキーが押されていない通常時はデバッグカメラの行列をそのまま適用
@@ -666,13 +688,26 @@ void GameScene::Update() {
 	}
 
 	// 天球の更新
-	skydome_->SetPosition({0.0f, player_->GetWorldPosition().y, 0.0f});
+	skydome_->SetPosition({0.0f, 0.0f, player_->GetWorldPosition().z}); // 前後(Z)だけ追従
 	skydome_->Update();
 
-	// ステージの生成とY軸移動(先にやる：プレイヤーが足場を参照する)
-	stage_->Update(player_->GetWorldPosition().y, player_->GetWorldPosition().z, player_->GetScrollSpeed());
+	// ステージの生成とZ軸移動(先にやる：プレイヤーが足場を参照する)
+	stage_->Update(player_->GetWorldPosition().z, player_->GetWorldPosition().y, player_->GetScrollSpeed());
 
 	player_->Update();
+
+	// ★ 1. プレイヤーが被弾または落下ダメージを受けた瞬間にカメラを揺らす
+	if (player_->ConsumeDamagedTrigger()) {
+		cameraController_->PlayDamageShake(0.9f, 18);
+	}
+
+	// ★ 2. HPが0になったら即終了せず、死亡カメラ演出を再生してからエンドシーンへ遷移
+	if (player_->IsDead()) {
+		cameraController_->PlayDeathZoom(75);
+		if (cameraController_->IsDeathSequenceFinished()) {
+			isFinished_ = true;
+		}
+	}
 
 	// ★ cgltf スキンアニメーションモデルの更新
 	if (isAnimModelReady_ && animModel_) {
@@ -687,7 +722,7 @@ void GameScene::Update() {
 	// ★ 追加: プレイヤーがジャンプ後にステージへ着地した瞬間を検知して上下揺れ＆裏面パーティクル発生
 	bool isOnGround = player_->IsOnGround();
 	if (isOnGround && !wasPlayerOnGround_) {
-		stage_->TriggerLandingShake(player_->GetWorldPosition().y);
+		stage_->TriggerLandingShake(player_->GetWorldPosition().z);
 	}
 	wasPlayerOnGround_ = isOnGround;
 
@@ -710,7 +745,9 @@ void GameScene::Update() {
 		const float kSpawnRadius = 30.0f; // 画面外になる距離
 		float angle = static_cast<float>(rand()) / RAND_MAX * 6.2831853f;
 		Vector3 p = player_->GetWorldPosition();
-		Vector3 pos = {p.x + std::cos(angle) * kSpawnRadius, p.y + std::sin(angle) * kSpawnRadius, 0.0f};
+		// 地面と平行な面(X: 左右・Z: 前後)の円周上。高さ(Y)は、足場の上の一定の高さ（旧: Z = 0 の面）
+		const float kEnemyHeight = 0.0f;
+		Vector3 pos = {p.x + std::cos(angle) * kSpawnRadius, kEnemyHeight, p.z + std::sin(angle) * kSpawnRadius};
 
 		// 敵の種類を抽選: 通常50% / 自爆25% / スロー弾15% / ジャンプ封印弾10%
 		const int roll = rand() % 100;
@@ -724,7 +761,7 @@ void GameScene::Update() {
 		}
 
 		Enemy* enemy = new Enemy();
-		enemy->Initialize(enemyModel_, enemyBulletModel_, player_, pos, type);
+		enemy->Initialize(enemyModel_, modelParticle_, player_, pos, type);
 		enemy->SetEffectParticleSystem(effectParticles_); // 爆発パーティクル用
 		enemies_.push_back(enemy);
 	}
@@ -751,7 +788,7 @@ void GameScene::Update() {
 		}
 	}
 
-	// 4. 敵キャラと敵弾の登録
+	// 4. 敵キャラと敵弾の登録（★ ClearColliders() の後に置く！）
 	for (Enemy* enemy : enemies_) {
 		collisionManager_->AddCollider(enemy);
 		for (EnemyBullet* bullet : enemy->GetBullets()) {
@@ -767,10 +804,10 @@ void GameScene::Update() {
 	UpdateFontTabHud();
 	UpdateHpHud(); // ★ 追加：通常プレイ中も毎フレーム行列を更新
 
-	// ★ 追加：HPが0になったらエンドシーンへ遷移
-	if (player_->IsDead()) {
-		isFinished_ = true;
-	}
+	//// ★ 追加：HPが0になったらエンドシーンへ遷移
+	//if (player_->IsDead()) {
+	//	isFinished_ = true;
+	//}
 
 	// ★ エフェクトパーティクル用 ImGui パネル更新（カメラオフセットを渡す）
 	if (effectParticles_) {
@@ -823,11 +860,13 @@ void GameScene::Draw() {
 	}
 
 	Model::PreDraw();
+	AxisIndicator::GetInstance()->Draw();
+	Model::PostDraw();
+
+	// ★ 敵本体（Model::Draw）＋ 半透明オーブ弾（独自PSO）
 	for (Enemy* enemy : enemies_) {
 		enemy->Draw(camera_);
 	}
-	AxisIndicator::GetInstance()->Draw();
-	Model::PostDraw();
 
 	// GPUパーティクル（雨）
 	rain_->Draw(camera_, player_->GetWorldPosition());

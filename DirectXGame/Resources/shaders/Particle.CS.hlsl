@@ -64,7 +64,6 @@ void EmitBurst(inout ParticleForGPU p, uint index, BurstSpawn b)
 {
     float grainSeed = FixedRand(index, 9u);
 
-    // 3D球面上のランダムベクトルと基準方向をブレンドして飛散方向を決定
     float theta = Rand(index, 1u) * 6.283185f;
     float cosPhi = Rand(index, 2u) * 2.0f - 1.0f;
     float sinPhi = sqrt(saturate(1.0f - cosPhi * cosPhi));
@@ -77,13 +76,17 @@ void EmitBurst(inout ParticleForGPU p, uint index, BurstSpawn b)
     float speed = lerp(b.speedMin, b.speedMax, Rand(index, 3u));
     float s = lerp(b.scaleMin, b.scaleMax, Rand(index, 4u));
 
-    p.position = b.position + randDir * (Rand(index, 5u) * 0.35f);
+    // ★ b.gravity >= 0.5f なら星形(8)、それ以外は丸粒(7)
+    float kindVal = (b.gravity >= 0.5f) ? 8.0f : 7.0f;
+    float spreadRadius = (b.gravity >= 0.5f) ? 0.55f : 0.35f;
+
+    p.position = b.position + randDir * (Rand(index, 5u) * spreadRadius);
     p.velocity = shootDir * speed;
     p.currentTime = 0.0f;
     p.lifeTime = b.lifeTime * lerp(0.75f, 1.25f, Rand(index, 6u));
     p.scale = float3(s, s, b.color.a);
     p.color = float4(b.color.rgb, 1.0f);
-    p.pad = 7.0f + grainSeed * 0.45f; // 7: バーストパーティクル
+    p.pad = kindVal + grainSeed * 0.45f;
 }
 
 [numthreads(256, 1, 1)]

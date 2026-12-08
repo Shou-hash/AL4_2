@@ -10,5 +10,5 @@ public:
 
 private:
 	uint32_t frame_ = 0;
-	static const uint32_t kFuseFrames = 45; // 導火線の長さ[フレーム]
+	static const uint32_t kFuseFrames = 90; // 導火線の長さ[フレーム]
 };

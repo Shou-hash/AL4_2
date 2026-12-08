@@ -31,6 +31,7 @@ Vector3 TransformNormal(const Vector3& v, const Matrix4x4& m) {
 }
 
 Player::~Player() {
+	animModel_.reset(); // ★ 追加: モデル・テクスチャより先にスキンメッシュを解放
 	for (PlayerBullet* bullet : bullets_) {
 		delete bullet;
 	}
@@ -54,18 +55,20 @@ void Player::Initialize(KamataEngine::Model* model, uint32_t textureHandle) {
 	invincibleTimer_ = 0;
 
 	worldTransform_.Initialize();
+	hitBoxTransform_.Initialize(); // ★ この1行を追加
 	input_ = Input::GetInstance();
 
-	// 開始位置：-Z軸側(空中)から落ちて最初の足場に着地する
-	worldTransform_.translation_ = {0.0f, 0.0f, -10.0f};
+	// 開始位置：上空(+Y)から落ちて最初の足場に着地する
+	worldTransform_.translation_ = {0.0f, 10.0f, 0.0f};
 
-	// ★ 描画方向をX軸・Z軸それぞれ90度回転（逆向きの軸があれば -1.5707963f に変更）
-	worldTransform_.rotation_.x = -1.5707963f;
-	worldTransform_.rotation_.z = -1.5707963f;
+	// 見た目の向き: 新しい座標軸(Y が上・Z が前)では、fish.glb は、回転なしで立つはず。向きが違うときは、ImGui の Model Rotation で調整する
+	worldTransform_.rotation_ = modelRotation_;
 
 	SetRadius(1.5f);
 	SetCollisionAttribute(kCollisionAttributePlayer);
 	SetCollisionMask(~kCollisionAttributePlayer);
+
+	attackSeHandle_ = Audio::GetInstance()->LoadWave("Sound/PlayerAttack.mp3");
 }
 
 void Player::SetLightGroup(const KamataEngine::LightGroup* lightGroup) {
@@ -75,6 +78,8 @@ void Player::SetLightGroup(const KamataEngine::LightGroup* lightGroup) {
 }
 
 void Player::UpdateMatrix() {
+	// 見た目の向き + 左右に動いたときの傾き(前後(Z)軸まわり)
+	worldTransform_.rotation_ = {modelRotation_.x, modelRotation_.y, modelRotation_.z + lean_};
 	worldTransform_.matWorld_ = MakeAffineMatrix(worldTransform_.scale_, worldTransform_.rotation_, worldTransform_.translation_);
 	worldTransform_.TransferMatrix();
 }
@@ -96,12 +101,13 @@ void Player::Update() {
 
 	// ---- 定数 ----
 	constexpr float kMoveSpeedX = 0.25f;   // 左右移動速度
-	constexpr float kRotSpeed = 0.02f;     // 旋回速度
-	constexpr float kJumpPower = 0.45f;    // ジャンプ初速(-Z方向へ飛ぶ)
-	constexpr float kGravity = 0.02f;      // 重力(+Z方向へ引っ張る)
+	constexpr float kLeanMax = 0.45f;      // 左右に動いたときの、最大の傾き[rad]
+	constexpr float kLeanFollow = 0.12f;   // 傾きが、目標に追いつく速さ
+	constexpr float kJumpPower = 0.45f;    // ジャンプ初速(+Y方向 = 上へ)
+	constexpr float kGravity = 0.02f;      // 重力(-Y方向 = 下へ)
 	constexpr float kStepTolerance = 1.0f; // 登れる段差の許容値
-	constexpr float kFallLimitZ = 30.0f;   // 落下復帰ライン
-	constexpr float kFootHalfWidth = 1.3f; // fish.glb の横幅(約2.58)の半分
+	constexpr float kFallLimitY = -30.0f;  // 落下復帰ライン（これより下へ落ちたら復帰）
+	//constexpr float kFootHalfDepth = 1.1f; // 前後の足元判定幅
 
 	// 状態異常タイマー更新
 	if (slowTimer_ > 0) {
@@ -111,75 +117,88 @@ void Player::Update() {
 		--jumpSealTimer_;
 	}
 
-	// 足元(中心・左端・右端)の地面の高さを調べるラムダ関数
-	auto sampleGroundZ = [&](float testX, float testY, float& outMinZ) -> bool {
+	// 足元(中心・左右・前後)の地面の高さ(Y)を調べるラムダ関数。いちばん高い所を返す
+	auto sampleGroundY = [&](float testX, float testZ, float& outMaxY) -> bool {
 		if (!stage_) {
 			return false;
 		}
-		float zC = 0.0f, zL = 0.0f, zR = 0.0f;
-		bool hitC = stage_->TryGetGroundZ(testX, testY, zC);
-		bool hitL = stage_->TryGetGroundZ(testX - kFootHalfWidth, testY, zL);
-		bool hitR = stage_->TryGetGroundZ(testX + kFootHalfWidth, testY, zR);
-		if (!hitC && !hitL && !hitR) {
+		float yC = 0.0f, yL = 0.0f, yR = 0.0f, yF = 0.0f, yB = 0.0f;
+		bool hitC = stage_->TryGetGroundY(testX, testZ, yC);
+		bool hitL = stage_->TryGetGroundY(testX - footHalfWidth_, testZ, yL);
+		bool hitR = stage_->TryGetGroundY(testX + footHalfWidth_, testZ, yR);
+		bool hitF = stage_->TryGetGroundY(testX, testZ + footHalfDepth_, yF);
+		bool hitB = stage_->TryGetGroundY(testX, testZ - footHalfDepth_, yB);
+		if (!hitC && !hitL && !hitR && !hitF && !hitB) {
 			return false;
 		}
-		outMinZ = FLT_MAX;
+		outMaxY = -FLT_MAX;
 		if (hitC) {
-			outMinZ = (std::min)(outMinZ, zC);
+			outMaxY = (std::max)(outMaxY, yC);
 		}
 		if (hitL) {
-			outMinZ = (std::min)(outMinZ, zL);
+			outMaxY = (std::max)(outMaxY, yL);
 		}
 		if (hitR) {
-			outMinZ = (std::min)(outMinZ, zR);
+			outMaxY = (std::max)(outMaxY, yR);
+		}
+		if (hitF) {
+			outMaxY = (std::max)(outMaxY, yF);
+		}
+		if (hitB) {
+			outMaxY = (std::max)(outMaxY, yB);
 		}
 		return true;
 	};
 
-#ifdef _DEBUG
-
-	// ---- 左右(X軸)移動と壁(急な段差)判定 ----
+	// ---- 左右(X軸)移動と壁(急な段差)判定。入力は、デバッグでも、リリースでも、有効 ----
 	float moveX = 0.0f;
 	if (input_->PushKey(DIK_A) || input_->PushKey(DIK_LEFT)) {
 		moveX -= kMoveSpeedX;
-		worldTransform_.rotation_.z += kRotSpeed;
 	}
 	if (input_->PushKey(DIK_D) || input_->PushKey(DIK_RIGHT)) {
 		moveX += kMoveSpeedX;
-		worldTransform_.rotation_.z -= kRotSpeed;
 	}
 
-#endif // _DEBUG
+	// 動いた向きへ傾く（入力と飛び出しの両方を反映）
+	const float totalMoveX = moveX + knockbackVelX_;
+	const float targetLean = -std::clamp(totalMoveX / kMoveSpeedX, -1.8f, 1.8f) * kLeanMax;
+	lean_ += (targetLean - lean_) * kLeanFollow;
 
-	if (moveX != 0.0f) {
-		float nextX = worldTransform_.translation_.x + moveX;
-		float nextGroundZ = 0.0f;
-		bool nextHasGround = sampleGroundZ(nextX, worldTransform_.translation_.y, nextGroundZ);
-		float nextStandZ = nextGroundZ - StageManager::kPlayerHalfHeight;
+	if (totalMoveX != 0.0f) {
+		float nextX = worldTransform_.translation_.x + totalMoveX;
+		float nextGroundY = 0.0f;
+		bool nextHasGround = sampleGroundY(nextX, worldTransform_.translation_.z, nextGroundY);
+		float nextStandY = nextGroundY + playerHalfHeight_;
 
-		// 移動先に地面があり、かつ現在位置より「登れないほど高い壁(-Z側)」になっている場合はX移動を止める
-		if (nextHasGround && (worldTransform_.translation_.z - nextStandZ) > kStepTolerance) {
-			// 壁に当たったのでX座標は更新しない
+		// 移動先に地面があり、かつ現在位置より「登れないほど高い壁」になっている場合はX移動を止める
+		if (nextHasGround && (nextStandY - worldTransform_.translation_.y) > kStepTolerance) {
+			knockbackVelX_ = 0.0f; // 壁に当たったら吹き飛び停止
 		} else {
 			worldTransform_.translation_.x = nextX;
 		}
 	}
 
-	// ---- 縦方向(Z軸)の接地・ジャンプ・落下処理 ----
-	float groundZ = 0.0f;
-	bool hasGround = sampleGroundZ(worldTransform_.translation_.x, worldTransform_.translation_.y, groundZ);
-	float standZ = groundZ - StageManager::kPlayerHalfHeight;
-	float prevZ = worldTransform_.translation_.z;
+	// 飛び出し速度を徐々に減衰させる
+	knockbackVelX_ *= 0.88f;
+	if (std::fabs(knockbackVelX_) < 0.005f) {
+		knockbackVelX_ = 0.0f;
+	}
+
+	// ---- 上下方向(Y軸)の接地・ジャンプ・落下処理 ----
+	float groundY = 0.0f;
+	bool hasGround = sampleGroundY(worldTransform_.translation_.x, worldTransform_.translation_.z, groundY);
+	float standY = groundY + playerHalfHeight_;
+	float prevY = worldTransform_.translation_.y;
 
 	if (onGround_) {
-		if (hasGround && std::fabs(standZ - prevZ) <= kStepTolerance) {
+		if (hasGround && std::fabs(standY - prevY) <= kStepTolerance) {
 			// 地形に沿って走る
-			worldTransform_.translation_.z = standZ;
-			velocityZ_ = 0.0f;
+			worldTransform_.translation_.y = standY;
+			velocityY_ = 0.0f;
 
-			// ジャンプ（↑キー or Wキーで -Z 方向へジャンプ）
+			// ジャンプ（↑キー or Wキーで、上(+Y)方向へジャンプ）
 			if (jumpSealTimer_ <= 0 && (input_->TriggerKey(DIK_UP) || input_->TriggerKey(DIK_W))) {
-				velocityZ_ = -kJumpPower;
+				velocityY_ = kJumpPower;
 				onGround_ = false;
 			}
 		} else {
@@ -193,22 +212,23 @@ void Player::Update() {
 	}
 
 	if (!onGround_) {
-		velocityZ_ += kGravity;
-		worldTransform_.translation_.z += velocityZ_;
+		velocityY_ -= kGravity;
+		worldTransform_.translation_.y += velocityY_;
 
-		// 着地判定：+Z方向に落下し地面を越えたら着地
-		if (hasGround && velocityZ_ >= 0.0f && prevZ <= standZ + kStepTolerance && worldTransform_.translation_.z >= standZ) {
-			worldTransform_.translation_.z = standZ;
-			velocityZ_ = 0.0f;
+		// 着地判定：下(-Y)方向に落下し、地面の高さまで来たら着地
+		if (hasGround && velocityY_ <= 0.0f && prevY >= standY - kStepTolerance && worldTransform_.translation_.y <= standY) {
+			worldTransform_.translation_.y = standY;
+			velocityY_ = 0.0f;
 			onGround_ = true;
 		}
 	}
 
 	// 落下限界を超えたらHPを1減らし、直前の足場の先頭へステージを巻き戻して復帰
-	if (stage_ && worldTransform_.translation_.z > kFallLimitZ) {
+	if (stage_ && worldTransform_.translation_.y < kFallLimitY) {
 		TakeDamage(1);
-		worldTransform_.translation_ = stage_->RewindAndGetRespawnPosition(worldTransform_.translation_.y);
-		velocityZ_ = 0.0f;
+		worldTransform_.translation_ = stage_->RewindAndGetRespawnPosition(worldTransform_.translation_.z);
+		velocityY_ = 0.0f;
+		knockbackVelX_ = 0.0f; // ★ 追加
 		onGround_ = false;
 	}
 
@@ -216,12 +236,8 @@ void Player::Update() {
 		animModel_->Update(1.0f / 60.0f);
 	}
 
-	Vector3 renderPos = worldTransform_.translation_;
-	renderPos.z -= 1.5f; // ピボット位置のズレ補正（必要に応じて調整）
-
-	// 行列の再計算
-	worldTransform_.matWorld_ = MakeAffineMatrix(worldTransform_.scale_, worldTransform_.rotation_, worldTransform_.translation_);
-	worldTransform_.TransferMatrix();
+	// 行列の再計算（見た目の向き + 傾き）
+	UpdateMatrix();
 
 	// 攻撃処理
 	Attack();
@@ -232,10 +248,17 @@ void Player::Update() {
 	}
 
 	// ImGui表示
+#ifdef _DEBUG
 	ImGui::Begin("Player");
 	ImGui::SliderFloat3("Position", &worldTransform_.translation_.x, -15.0f, 15.0f);
-	ImGui::Text("OnGround: %s  Slow: %d  JumpSeal: %d  SkillCD: %d", onGround_ ? "true" : "false", slowTimer_, jumpSealTimer_, skillCooldown_);
+	ImGui::SliderFloat3("Model Rotation", &modelRotation_.x, -3.1416f, 3.1416f);
+	// ★ ここを追加（実行中にスライダーで直接調整できる）
+	ImGui::SliderFloat("Hit Width (X)", &footHalfWidth_, 0.1f, 5.0f);
+	ImGui::SliderFloat("Hit Depth (Z)", &footHalfDepth_, 0.1f, 5.0f);
+	ImGui::SliderFloat("Hit Height (Y)", &playerHalfHeight_, 0.1f, 5.0f);
+	ImGui::Text("OnGround: %s", onGround_ ? "true" : "false");
 	ImGui::End();
+#endif
 }
 
 void Player::Attack() {
@@ -303,8 +326,8 @@ void Player::FireNormalBullet() {
 		Vector3 dir = Normalize({targetPos.x - playerPos.x, targetPos.y - playerPos.y, targetPos.z - playerPos.z});
 		velocity = {dir.x * kBulletSpeed, dir.y * kBulletSpeed, dir.z * kBulletSpeed};
 	} else {
-		Vector3 defaultDir(0.0f, kBulletSpeed, 0.0f);
-		velocity = TransformNormal(defaultDir, worldTransform_.matWorld_);
+		// ターゲットがいないときは、まっすぐ前(+Z)へ
+		velocity = {0.0f, 0.0f, kBulletSpeed};
 	}
 
 	PlayerBullet* newBullet = new PlayerBullet();
@@ -314,6 +337,8 @@ void Player::FireNormalBullet() {
 	newBullet->SetCollisionMask(~kCollisionAttributePlayer);
 
 	bullets_.push_back(newBullet);
+
+	Audio::GetInstance()->PlayWave(attackSeHandle_, false, 0.6f);
 }
 
 void Player::FireSkillBullet() {
@@ -339,6 +364,8 @@ void Player::FireSkillBullet() {
 
 	bullets_.push_back(bullet);
 	skillCooldown_ = kSkillCooldownFrames;
+
+	Audio::GetInstance()->PlayWave(attackSeHandle_, false, 0.6f);
 }
 
 void Player::ApplyStatus(StatusEffect effect, int32_t frames) {
@@ -354,7 +381,17 @@ void Player::ApplyStatus(StatusEffect effect, int32_t frames) {
 	}
 }
 
-void Player::Knockback(const Vector3& impulse) { worldTransform_.translation_.x += impulse.x; }
+// 吹き飛ばしは、左右(X)だけ（前後は、ステージが流れて進むので、動かさない）
+void Player::Knockback(const Vector3& impulse) {
+	float dirX = impulse.x;
+	// X成分が小さすぎる（真後ろ・真正面からの爆発）場合でも左右どちらかに飛び出させる
+	if (std::fabs(dirX) < 3.0f) {
+		dirX = (dirX >= 0.0f) ? 8.0f : -8.0f;
+	}
+	knockbackVelX_ = dirX * 0.16f; // 初速（大きいほど勢いよく飛び出す）
+	velocityY_ = 0.35f;            // 少し上へ浮き上がって飛び出す
+	onGround_ = false;
+}
 
 void Player::TakeDamage(int amount) {
 	if (invincibleTimer_ > 0 || hp_ <= 0) {
@@ -362,6 +399,7 @@ void Player::TakeDamage(int amount) {
 	}
 	hp_ = (std::max)(0, hp_ - amount);
 	invincibleTimer_ = 60; // 1秒間の無敵時間
+	justDamaged_ = true;   // ★ 追加: 被弾・落下トリガーを立てる
 }
 
 void Player::OnCollision() {
@@ -370,20 +408,25 @@ void Player::OnCollision() {
 }
 
 void Player::Draw(KamataEngine::Camera* camera) {
-	// ★ プレイヤー本体は fish.glb（overrideTextureHandle に fish.png を指定）
+	// プレイヤー本体
 	if (isAnimModelReady_ && animModel_) {
 		animModel_->Draw(worldTransform_, *camera, fishTextureHandle_);
-	} else {
-		Model::PreDraw();
-		model_->Draw(worldTransform_, *camera, textureHandle_);
-		Model::PostDraw();
 	}
 
-	// ★ 弾は既存の model_ で描画
 	Model::PreDraw();
 	for (PlayerBullet* bullet : bullets_) {
 		bullet->Draw(*camera);
 	}
+
+	// ★ デバッグ用：当たり判定の箱をそのまま描画
+#ifdef _DEBUG
+	hitBoxTransform_.scale_ = {footHalfWidth_, playerHalfHeight_, footHalfDepth_};
+	hitBoxTransform_.translation_ = worldTransform_.translation_;
+	hitBoxTransform_.matWorld_ = MakeAffineMatrix(hitBoxTransform_.scale_, {0.0f, 0.0f, 0.0f}, hitBoxTransform_.translation_);
+	hitBoxTransform_.TransferMatrix();
+	model_->Draw(hitBoxTransform_, *camera, textureHandle_);
+#endif
+
 	Model::PostDraw();
 }
 
