@@ -95,6 +95,7 @@ GameScene::~GameScene() {
 	delete modelStar_;
 	delete modelMoon_;
 
+	PlayerBullet::StaticFinalize();
 	EnemyBullet::StaticFinalize();
 
 	for (Model* model : modelGalaxy_) {

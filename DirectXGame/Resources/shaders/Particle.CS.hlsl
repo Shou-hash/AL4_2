@@ -76,9 +76,9 @@ void EmitBurst(inout ParticleForGPU p, uint index, BurstSpawn b)
     float speed = lerp(b.speedMin, b.speedMax, Rand(index, 3u));
     float s = lerp(b.scaleMin, b.scaleMax, Rand(index, 4u));
 
-    // ★ b.gravity >= 0.5f なら星形(8)、それ以外は丸粒(7)
-    float kindVal = (b.gravity >= 0.5f) ? 8.0f : 7.0f;
-    float spreadRadius = (b.gravity >= 0.5f) ? 0.55f : 0.35f;
+    // ★ b.gravity >= 1.5f なら水滴(9)、>= 0.5f なら星形(8)、それ以外は丸粒(7)
+    float kindVal = (b.gravity >= 1.5f) ? 9.0f : ((b.gravity >= 0.5f) ? 8.0f : 7.0f);
+    float spreadRadius = (b.gravity >= 1.5f) ? 0.25f : ((b.gravity >= 0.5f) ? 0.55f : 0.35f);
 
     p.position = b.position + randDir * (Rand(index, 5u) * spreadRadius);
     p.velocity = shootDir * speed;

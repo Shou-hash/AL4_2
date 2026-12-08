@@ -41,6 +41,9 @@ public:
 	// ★ 追加: 敵弾がプレイヤーに命中したときの同系色星バースト
 	void EmitColoredStarBurst(const KamataEngine::Vector3& hitPos, const KamataEngine::Vector3& colorRGB, int count = 26);
 
+	void EmitWaterDropletTrail(const KamataEngine::Vector3& position, const KamataEngine::Vector3& bulletVelocity);
+
+
 private:
 	struct BurstSpawn {
 		float position[3];

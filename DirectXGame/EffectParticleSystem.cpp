@@ -514,3 +514,31 @@ void EffectParticleSystem::EmitColoredStarBurst(const Vector3& hitPos, const Vec
 	pendingBursts_.push_back(b);
 	totalEmittedCount_ += b.count;
 }
+
+void EffectParticleSystem::EmitWaterDropletTrail(const KamataEngine::Vector3& position, const KamataEngine::Vector3& bulletVelocity) {
+	if (pendingBursts_.size() >= 8) {
+		return;
+	}
+	BurstSpawn b{};
+	b.position[0] = position.x;
+	b.position[1] = position.y;
+	b.position[2] = position.z;
+	b.count = 3;
+	// 弾の進行と逆向き＋少し下向きに散る水滴
+	b.direction[0] = -bulletVelocity.x * 0.4f;
+	b.direction[1] = -0.35f;
+	b.direction[2] = -bulletVelocity.z * 0.4f;
+	b.spread = 0.65f;
+	b.color[0] = 0.55f;
+	b.color[1] = 0.90f;
+	b.color[2] = 1.00f;
+	b.color[3] = 0.95f;
+	b.speedMin = 0.6f;
+	b.speedMax = 2.2f;
+	b.scaleMin = 0.22f;
+	b.scaleMax = 0.42f;
+	b.lifeTime = 0.35f;
+	b.gravity = 2.0f; // ★ 2.0f を渡すことで Particle.CS / PS 側で kind=9（水滴）として描画される
+	pendingBursts_.push_back(b);
+	totalEmittedCount_ += b.count;
+}

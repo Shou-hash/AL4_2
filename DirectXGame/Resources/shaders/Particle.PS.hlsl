@@ -58,6 +58,36 @@ PixelShaderOutput main(VertexShaderOutput input)
         output.color = finalColor;
         return output;
     }
+    
+    if (input.kind == 9u)
+    {
+        // ★ 水滴パーティクル（上が尖り下が丸いしずく型 + 透明感 + ハイライト）
+        float2 p = uv;
+        p.y = -p.y; // 上(-1)が尖り、下(+1)が丸い向きに補正
+        // 上半分に行くほど横幅を絞ってしずく型にする
+        float taper = lerp(1.0f, 2.3f, saturate((-p.y + 0.2f) * 0.85f));
+        float dropDist = length(float2(p.x * taper, p.y * 0.92f - 0.08f));
+        if (dropDist >= 1.0f)
+        {
+            discard;
+        }
+
+        float edge = smoothstep(1.0f, 0.72f, dropDist);
+        float rim = smoothstep(0.55f, 0.92f, dropDist) * edge;
+        float highlight = pow(saturate(1.0f - length(p - float2(-0.22f, 0.28f)) * 2.6f), 2.5f);
+
+        float shapeAlpha = edge * (0.28f + rim * 0.55f + highlight * 0.75f);
+        if (shapeAlpha <= 0.004f)
+        {
+            discard;
+        }
+
+        float4 finalColor = gMaterial.color * input.color;
+        finalColor.rgb = lerp(finalColor.rgb, float3(1.0f, 1.0f, 1.0f), saturate(highlight * 0.85f + rim * 0.25f));
+        finalColor.a *= saturate(shapeAlpha);
+        output.color = finalColor;
+        return output;
+    }
 
     // 従来のソフトな丸粒（kind == 7）
     float core = pow(saturate(1.0f - dist), 2.5f);

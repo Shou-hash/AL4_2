@@ -413,21 +413,20 @@ void Player::Draw(KamataEngine::Camera* camera) {
 		animModel_->Draw(worldTransform_, *camera, fishTextureHandle_);
 	}
 
-	Model::PreDraw();
+	// ★ 透明な泡シェーダは独自PSOのため Model::PreDraw() の外で描画する
 	for (PlayerBullet* bullet : bullets_) {
 		bullet->Draw(*camera);
 	}
 
-	// ★ デバッグ用：当たり判定の箱をそのまま描画
 #ifdef _DEBUG
+	Model::PreDraw();
 	hitBoxTransform_.scale_ = {footHalfWidth_, playerHalfHeight_, footHalfDepth_};
 	hitBoxTransform_.translation_ = worldTransform_.translation_;
 	hitBoxTransform_.matWorld_ = MakeAffineMatrix(hitBoxTransform_.scale_, {0.0f, 0.0f, 0.0f}, hitBoxTransform_.translation_);
 	hitBoxTransform_.TransferMatrix();
 	model_->Draw(hitBoxTransform_, *camera, textureHandle_);
-#endif
-
 	Model::PostDraw();
+#endif
 }
 
 KamataEngine::Vector3 Player::GetWorldPosition() const {
