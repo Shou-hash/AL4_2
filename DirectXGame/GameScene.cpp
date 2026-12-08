@@ -90,6 +90,10 @@ GameScene::~GameScene() {
 		modelDigits_[i] = nullptr;
 	}
 
+	delete moonBoss_;
+	Enemy::StaticFinalize();
+	MoonBoss::StaticFinalize();
+
 	PlayerBullet::StaticFinalize();
 	EnemyBullet::StaticFinalize();
 
@@ -246,6 +250,10 @@ void GameScene::Initialize() {
 	effectParticles_->Initialize(modelParticle_);
 	stage_->SetEffectParticleSystem(effectParticles_);
 	player_->SetEffectParticleSystem(effectParticles_);
+
+	moonBoss_ = new MoonBoss();
+	moonBoss_->Initialize(modelMoon_, modelParticle_, player_);
+	moonBoss_->SetEffectParticleSystem(effectParticles_);
 
 	wasPlayerOnGround_ = false;
 	isSettingsOpen_ = false;
@@ -692,6 +700,18 @@ void GameScene::Update() {
 		enemy->Update();
 	}
 
+	if (moonBoss_) {
+		moonBoss_->Update(enemies_);
+		if (moonBoss_->ConsumeDefeatedTrigger()) {
+			++gameResult_.defeatedMoonBoss;
+			currentCombo_ += 5;
+			comboTimer_ = kComboDurationFrames;
+			comboPopScale_ = 1.6f;
+			gameResult_.maxCombo = std::max(gameResult_.maxCombo, currentCombo_);
+		}
+		moonBoss_->DrawImGui();
+	}
+
 	collisionManager_->ClearColliders();
 	collisionManager_->AddCollider(player_);
 
@@ -705,6 +725,17 @@ void GameScene::Update() {
 	for (Enemy* enemy : enemies_) {
 		collisionManager_->AddCollider(enemy);
 		for (EnemyBullet* bullet : enemy->GetBullets()) {
+			if (!bullet->IsDead()) {
+				collisionManager_->AddCollider(bullet);
+			}
+		}
+	}
+
+	if (moonBoss_) {
+		if (!moonBoss_->IsDead()) {
+			collisionManager_->AddCollider(moonBoss_);
+		}
+		for (EnemyBullet* bullet : moonBoss_->GetBullets()) {
 			if (!bullet->IsDead()) {
 				collisionManager_->AddCollider(bullet);
 			}
@@ -790,6 +821,11 @@ void GameScene::Draw() {
 
 	for (Enemy* enemy : enemies_) {
 		enemy->Draw(camera_);
+	}
+
+	if (moonBoss_) {
+		moonBoss_->Draw(camera_);
+		moonBoss_->DrawEffects(camera_);
 	}
 
 	rain_->Draw(camera_, player_->GetWorldPosition());

@@ -13,6 +13,7 @@
 #include "Player.h"
 #include "Skydome.h"
 #include "StageManager.h"
+#include "MoonBoss.h"
 #include <list>
 #include <memory>
 
@@ -183,4 +184,6 @@ private:
 	KamataEngine::Audio* audio_ = nullptr;
 	uint32_t gamePlayBgmHandle_ = UINT32_MAX;
 	uint32_t gamePlayBgmVoiceHandle_ = UINT32_MAX;
+
+	MoonBoss* moonBoss_ = nullptr;
 };
