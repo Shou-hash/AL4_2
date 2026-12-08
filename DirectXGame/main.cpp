@@ -8,7 +8,7 @@ using namespace KamataEngine;
 int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 
 	// 初期化
-	Initialize(L"LE2C_12_ショウ_ズーウェン_AL3");
+	Initialize(L"LE2C_14_ショウ_ズーウェン_銀魚");
 	DirectXCommon* dxCommon = DirectXCommon::GetInstance();
 
 	// ImGuiManagerインスタンスの取得

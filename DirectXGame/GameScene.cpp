@@ -749,21 +749,21 @@ void GameScene::UpdateHpHud() {
 }
 
 void GameScene::DrawNumber3D(
-    int32_t value, WorldTransform* transforms, int maxDigits, const Vector3& rightEndPos, float scale, float spacing,
-    const Vector3& frameRight, const Vector3& frameUp, const Vector3& frameForward, ObjectColor* color) {
+    int32_t value, WorldTransform* transforms, int maxDigits, const Vector3& rightEndPos, float scale, float spacing, const Vector3& frameRight, const Vector3& frameUp, const Vector3& frameForward,
+    ObjectColor* color) {
 	if (value < 0) {
 		value = 0;
 	}
 	std::string str = std::to_string(value);
 	const int len = std::min(static_cast<int>(str.size()), maxDigits);
 
-	// ★ 事前に Initialize() 済みの WorldTransform を使い回すため GPU リソースリーク・デバイスロストしない
 	for (int i = 0; i < len; ++i) {
 		int digit = str[static_cast<int>(str.size()) - 1 - i] - '0';
 		if (digit < 0 || digit > 9 || !modelDigits_[digit]) {
 			continue;
 		}
-		const float offset = -static_cast<float>(i) * spacing;
+		// frameRight は画面左向きなので、+ で十の位(i=1)が左側へ移動する
+		const float offset = static_cast<float>(i) * spacing;
 		Vector3 pos = {rightEndPos.x + frameRight.x * offset, rightEndPos.y + frameRight.y * offset, rightEndPos.z + frameRight.z * offset};
 
 		transforms[i].scale_ = {scale, scale, scale};

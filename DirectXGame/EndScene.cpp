@@ -249,7 +249,7 @@ void EndScene::DrawNumber3D(
 		if (digit < 0 || digit > 9 || !modelDigits_[digit]) {
 			continue;
 		}
-		const float offset = -static_cast<float>(i) * spacing;
+		const float offset = static_cast<float>(i) * spacing;
 		Vector3 pos = {rightEndPos.x + frameRight.x * offset, rightEndPos.y + frameRight.y * offset, rightEndPos.z + frameRight.z * offset};
 
 		transforms[i].scale_ = {scale, scale, scale};
@@ -333,15 +333,16 @@ void EndScene::Draw() {
 		}
 		const float rowY = 2.0f - static_cast<float>(i) * 1.15f;
 		const Vector3 numPos = {
-		    camPos.x + forward.x * uiDistance_ + frameRight.x * (-0.3f) + up.x * rowY, camPos.y + forward.y * uiDistance_ + frameRight.y * (-0.3f) + up.y * rowY,
-		    camPos.z + forward.z * uiDistance_ + frameRight.z * (-0.3f) + up.z * rowY};
+		    camPos.x + forward.x * uiDistance_ + frameRight.x * (-1.5f) + up.x * rowY, camPos.y + forward.y * uiDistance_ + frameRight.y * (-1.5f) + up.y * rowY,
+		    camPos.z + forward.z * uiDistance_ + frameRight.z * (-1.5f) + up.z * rowY};
 		DrawNumber3D(kills[i], killDigitTransforms_[i], kMaxResultDigits, numPos, 0.65f, 0.58f, frameRight, frameUp, frameForward, digitWhiteColor_.get());
 	}
 
+	// 例：Total / MaxCombo / Time（3.1f → 1.8f にすると一番右の位置が右へ寄る）
 	{
 		const Vector3 totalPos = {
-		    camPos.x + forward.x * uiDistance_ + frameRight.x * 3.1f + up.x * 1.8f, camPos.y + forward.y * uiDistance_ + frameRight.y * 3.1f + up.y * 1.8f,
-		    camPos.z + forward.z * uiDistance_ + frameRight.z * 3.1f + up.z * 1.8f};
+		    camPos.x + forward.x * uiDistance_ + frameRight.x * 1.8f + up.x * 1.8f, camPos.y + forward.y * uiDistance_ + frameRight.y * 1.8f + up.y * 1.8f,
+		    camPos.z + forward.z * uiDistance_ + frameRight.z * 1.8f + up.z * 1.8f};
 		DrawNumber3D(result_.GetTotalDefeated(), totalDigitTransforms_, kMaxResultDigits, totalPos, 0.85f, 0.75f, frameRight, frameUp, frameForward, digitGoldColor_.get());
 	}
 
